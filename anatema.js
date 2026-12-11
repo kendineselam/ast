@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Astr
 // @namespace    astra-sade-tema
-// @version      4.0
+// @version      4.2
 // @description  Anadolu Sigorta Astra arayüzünü sadeleştirir, modern ve profesyonel bir görünüm verir
 // @match        https://astra.anadolusigorta.com.tr/*
 // @run-at       document-start
@@ -97,7 +97,9 @@
         // site müşteri adını maskelemişse (Y***N D***L) gerçek ad yoktur: poliçe/teklif numarasını kullan
         const kisi = /\*/.test(i.ad) ? (polNo() || curTek || '') : i.ad;
         if (!kisi) return '';
-        const parca = [kisi, i.urun, i.donem, tur + (toplam > 1 ? ' ' + (idx + 1) : '')].filter(Boolean).join(' ');
+        const kisa = { 'POLİÇE': 'POL', 'TEKLİF': 'TEK' }[tur] || tur;   // POL / TEK / MAKBUZ
+        const yil = ((i.donem || '').match(/\d{4}/) || [''])[0];
+        const parca = [kisi, i.urun, kisa + (toplam > 1 ? ' ' + (idx + 1) : ''), yil].filter(Boolean).join(' ');
         return parca.toLocaleUpperCase('tr').replace(/[\\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim() + '.pdf';
     }
 
@@ -2046,7 +2048,20 @@
             b.id = 'astra-sbm-oto'; b.type = 'button'; b.textContent = '⚡ SBM OTO';
             b.addEventListener('click', e => { e.preventDefault(); e.stopPropagation(); sbmOtoBas(b); });
         }
-        if (body.lastElementChild !== b) body.appendChild(b);   // her zaman kutunun en altında
+        // "İleri" düğmesini bul: SBM OTO onun hemen altına gelsin (bulunamazsa kutunun en altına)
+        const ileriBul = kok => Array.from(kok.querySelectorAll('button,a,input[type=button],input[type=submit]')).find(x =>
+            x.id !== 'astra-sbm-oto' && x.offsetParent !== null &&
+            (x.value || x.textContent || '').replace(/\s+/g, ' ').trim().toLocaleLowerCase('tr') === 'ileri');
+        const il = ileriBul(body) || ileriBul(document);
+        if (il) {
+            let ust = il.closest('.row, .form-group, [class*="footer"]') || il.parentElement;   // düğmenin satırı
+            if (ust && ust.contains(b)) ust = il.parentElement;
+            if (ust && ust.parentElement && b.previousElementSibling !== ust) ust.parentElement.insertBefore(b, ust.nextSibling);
+            b.style.marginTop = '18px';
+        } else {
+            if (body.lastElementChild !== b) body.appendChild(b);   // her zaman kutunun en altında
+            b.style.marginTop = '';
+        }
     }
 
 
