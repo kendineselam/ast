@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         WhatsApp Web - PDF Önizleme + Numara Kopyalama + Sorunları Çöz
 // @namespace    http://tampermonkey.net/
-// @version      6.8
+// @version      6.9
 // @description  WhatsApp Web: PDF'e tıklayınca kendi önizlememiz (PDF.js: seç/kopyala, ara, yazdır, indir) + +90 numaralarını tıkla-kopyala (+90 hariç) + WhatsApp menüsünün en üstüne "Sorunları çöz" (komple yenileme) + boş alana sağ tık menüsü.
 // @author       Yasinjo Remix
 // @match        https://web.whatsapp.com/*
@@ -2327,7 +2327,7 @@
         applyPerf();
 
         // ---- Sol üst başlıktaki (⋮ menü / yeni sohbet) yanına "hafif mod + tamir kiti" butonları ----
-        const KIT_SKIP = '#wa-pdf-viewer, #wa-fix-menu, #wa-fix-confirm, #wa-fix-pill, #wa-fix-kit';
+        const KIT_SKIP = '#wa-pdf-viewer, #wa-fix-menu, #wa-fix-confirm, #wa-fix-pill, #wa-fix-kit, #wa-fix-ver, [data-testid^="navbar"], [data-testid="navbar-primary-section"], [data-testid="navbar-footer-section"]';
 
         // Sol üst başlıktaki (ekranın sol yarısı, üst şerit) küçük düğmeler, soldan sağa
         function headerButtons() {
@@ -2397,7 +2397,8 @@
         let kitTick = 0;
         function injectKit() {
             if (!document.body) return;
-            const ex = document.getElementById('wa-fix-kit');
+            let ex = document.getElementById('wa-fix-kit');
+            if (ex && ex.closest('[data-testid^="navbar"], #wa-fix-ver')) { ex.remove(); ex = null; }   // sol şeride kaçmışsa geri al
             // Zaten yerinde ve bağlıysa hiçbir şey yapma (ucuz çıkış)
             if (ex && ex.isConnected && ex.parentElement && ex.parentElement.isConnected) {
                 if (ex.dataset.mode === 'inline') return;
