@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Astr
 // @namespace    astra-sade-tema
-// @version      4.2
+// @version      4.3
 // @description  Anadolu Sigorta Astra arayüzünü sadeleştirir, modern ve profesyonel bir görünüm verir
 // @match        https://astra.anadolusigorta.com.tr/*
 // @run-at       document-start
@@ -587,12 +587,10 @@
                     if (!ulVisible()) { try { window.CreatePolicyView.Actions.GetView('Production/PolicyDocument2', true); } catch (e) {} await waitFor(ulVisible, 3000); }
                 }
                 // eski (orijinal) tasarımda da bulunsun: önce işaretli kart, yoksa etiket yazısından (tüm slaytlarda) ara
+                // yalnız adı TAM "TEKLİF" / "POLİÇE" olan kart (TEKLİF TESLİM BELGESİ, ÜRÜN KARTI vb. karışmasın)
+                const kartAd = x => { const lb = x.querySelector('a label'); return ((lb && lb.textContent) || '').trim().toLocaleUpperCase('tr'); };
                 const bulKart = () => document.querySelector('#carouselImages li.' + (polis ? 'astra-doc-police' : 'astra-doc-teklif')) ||
-                    Array.from(document.querySelectorAll('#carouselImages li')).find(x => {
-                        if (x.classList.contains('astra-makbuz-card')) return false;
-                        const lb = x.querySelector('a label'); const n = ((lb && lb.textContent) || '').trim().toLocaleUpperCase('tr');
-                        return n === tur || n.indexOf(tur) === 0;
-                    });
+                    Array.from(document.querySelectorAll('#carouselImages li')).find(x => !x.classList.contains('astra-makbuz-card') && kartAd(x) === tur);
                 const li = await waitFor(bulKart, 6000);
                 if (V.ov !== cur) return;
                 const a = li && li.querySelector('.thumbnail > a');
