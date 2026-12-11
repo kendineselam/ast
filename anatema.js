@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Astr
 // @namespace    astra-sade-tema
-// @version      4.3
+// @version      4.4
 // @description  Anadolu Sigorta Astra arayüzünü sadeleştirir, modern ve profesyonel bir görünüm verir
 // @match        https://astra.anadolusigorta.com.tr/*
 // @run-at       document-start
@@ -97,7 +97,7 @@
         // site müşteri adını maskelemişse (Y***N D***L) gerçek ad yoktur: poliçe/teklif numarasını kullan
         const kisi = /\*/.test(i.ad) ? (polNo() || curTek || '') : i.ad;
         if (!kisi) return '';
-        const kisa = { 'POLİÇE': 'POL', 'TEKLİF': 'TEK' }[tur] || tur;   // POL / TEK / MAKBUZ
+        const kisa = { 'POLİÇE': 'POL' }[tur] || tur;   // POL / TEKLİF / MAKBUZ
         const yil = ((i.donem || '').match(/\d{4}/) || [''])[0];
         const parca = [kisi, i.urun, kisa + (toplam > 1 ? ' ' + (idx + 1) : ''), yil].filter(Boolean).join(' ');
         return parca.toLocaleUpperCase('tr').replace(/[\\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim() + '.pdf';
