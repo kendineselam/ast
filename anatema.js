@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Astr
 // @namespace    astra-sade-tema
-// @version      3.9
+// @version      4.0
 // @description  Anadolu Sigorta Astra arayüzünü sadeleştirir, modern ve profesyonel bir görünüm verir
 // @match        https://astra.anadolusigorta.com.tr/*
 // @run-at       document-start
@@ -2051,40 +2051,59 @@
 
 
     // ---- Astra'nın ana sayfaya eklediği "Son İşlem Yapılan Poliçeler / Teklifler" kutuları ----
-    // Varsayılan GİZLİ (eski ve yeni temada). 😉 menüsündeki "Son işlemler" düğmesiyle açılıp kapanır.
-    const SON_ANAHTAR = 'astraSonGoster';   // '1' = göster, yoksa gizli
+    // Varsayılan GİZLİ (eski ve yeni temada). Sağ kenardaki 🐱 düğmesi: basınca kutuları o an gösterir/gizler;
+    // menüsünden "açılışta göster / gösterme" ayarı yapılır.
+    const SON_ANAHTAR = 'astraSonGoster';   // '1' = açılışta göster, yoksa gizli
     const sonGoster = () => { try { return localStorage.getItem(SON_ANAHTAR) === '1'; } catch (e) { return false; } };
-    function sonUygula() { document.documentElement.classList.toggle('astra-son-gizle', !sonGoster()); }
+    const HTML_EL = () => document.documentElement;
+    function sonUygula() { HTML_EL().classList.toggle('astra-son-gizle', !sonGoster()); }
     (function sonCss() {
         const st = document.createElement('style'); st.id = 'astra-son-css';
-        st.textContent = 'html.astra-son-gizle #divPoliceLast10_con, html.astra-son-gizle .astra-son-kutu { display: none !important; }';
+        st.textContent =
+            'html.astra-son-gizle:not(.astra-son-ac) #divPoliceLast10_con, html.astra-son-gizle:not(.astra-son-ac) .astra-son-kutu { display: none !important; }' +
+            '#astra-kedi{position:fixed;right:0;top:50%;margin-top:-21px;z-index:2147483000;width:42px;height:42px;border:1px solid #cbd5e1;border-right:0;border-radius:12px 0 0 12px;background:#fff;font-size:22px;line-height:40px;text-align:center;cursor:pointer;padding:0;box-shadow:-2px 2px 8px rgba(0,0,0,.15);}' +
+            '#astra-kedi.acik{background:#fef3c7;border-color:#f59e0b;}' +
+            '#astra-kedi-menu{position:fixed;right:48px;top:50%;margin-top:-60px;z-index:2147483000;width:230px;background:#fff;border:1px solid #cbd5e1;border-radius:12px;box-shadow:0 8px 24px rgba(0,0,0,.2);padding:8px;font:600 13px Segoe UI,system-ui,Arial,sans-serif;display:none;}' +
+            '#astra-kedi-menu button{display:block;width:100%;text-align:left;padding:9px 10px;margin:2px 0;border:0;border-radius:8px;background:#f1f5f9;color:#0f172a;font:inherit;cursor:pointer;}' +
+            '#astra-kedi-menu button:hover{background:#e2e8f0;}' +
+            '#astra-kedi-menu .kt{font-size:11px;color:#64748b;padding:4px 10px 0;font-weight:700;}';
         (document.head || document.documentElement).appendChild(st);
         sonUygula();
     })();
-    function sonEtiket() {   // tüm düğmelerin yazısını güncelle (ana sayfadaki yerinde düğme + 😉 menüsü)
-        const a = sonGoster();
-        const g = document.getElementById('astra-son-btn'); if (g) g.textContent = a ? '👁  Son işlemleri gizle' : '👁  Son işlemleri göster';
-        const m = document.querySelector('#astra-go [data-sont]'); if (m) m.textContent = a ? 'Son işlemler: AÇIK (gizle)' : 'Son işlemler: GİZLİ (göster)';
+    const sonAcik = () => HTML_EL().classList.contains('astra-son-ac') || sonGoster();
+    function sonEtiket() {
+        const k = document.getElementById('astra-kedi'); if (k) k.classList.toggle('acik', sonAcik());
+        const t = document.getElementById('astra-kedi-an'); if (t) t.textContent = sonAcik() ? 'Son işlemleri gizle' : 'Son işlemleri göster';
+        const o = document.getElementById('astra-kedi-ay'); if (o) o.textContent = 'Açılışta: ' + (sonGoster() ? 'GÖSTER (değiştir)' : 'GİZLİ (değiştir)');
+        const m = document.querySelector('#astra-go [data-sont]'); if (m) m.textContent = sonGoster() ? 'Son işlemler: AÇIK (gizle)' : 'Son işlemler: GİZLİ (göster)';
     }
-    function sonCevir() {
+    function sonCevir() {   // kalıcı ayar: açılışta göster / gösterme
         try { localStorage.setItem(SON_ANAHTAR, sonGoster() ? '0' : '1'); } catch (e) {}
+        HTML_EL().classList.remove('astra-son-ac');
         sonUygula(); sonEtiket();
     }
-    function sonDugme() {   // kutuların bulunduğu yerde küçük bir aç/kapat düğmesi (kutular gizliyken de görünür)
-        const ilk = document.querySelector('.astra-son-kutu');
-        let w = document.getElementById('astra-son-tg');
-        if (!ilk) { if (w) w.remove(); return; }
-        if (!w) {
-            w = document.createElement('div');
-            w.id = 'astra-son-tg';
-            w.style.cssText = 'flex:0 0 100%;width:100%;clear:both;float:none;padding:2px 15px 8px;box-sizing:border-box;';
-            const b = document.createElement('button');
-            b.id = 'astra-son-btn'; b.type = 'button';
-            b.style.cssText = 'padding:6px 14px;border:1px dashed #94a3b8;border-radius:999px;background:#f8fafc;color:#475569;font:700 12.5px Segoe UI,system-ui,Arial,sans-serif;cursor:pointer;';
-            b.addEventListener('click', e => { e.preventDefault(); e.stopPropagation(); sonCevir(); });
-            w.appendChild(b);
+    function sonAnlik() {   // o an göster / gizle (kalıcı değil)
+        if (sonGoster()) { sonCevir(); return; }   // ayar "göster" ise gizlemek için ayarı kapat
+        HTML_EL().classList.toggle('astra-son-ac'); sonEtiket();
+    }
+    function sonDugme() {   // sağ kenarda 🐱 düğmesi (yalnız kutuların olduğu sayfada)
+        const var_ = !!document.querySelector('.astra-son-kutu');
+        let k = document.getElementById('astra-kedi'), m = document.getElementById('astra-kedi-menu');
+        const eski = document.getElementById('astra-son-tg'); if (eski) eski.remove();
+        if (!var_) { if (k) k.remove(); if (m) m.remove(); return; }
+        if (!k) {
+            k = document.createElement('button'); k.id = 'astra-kedi'; k.type = 'button'; k.title = 'Son işlemler'; k.textContent = '🐱';
+            m = document.createElement('div'); m.id = 'astra-kedi-menu';
+            m.innerHTML = '<div class="kt">SON İŞLEM YAPILAN KUTULAR</div>' +
+                '<button type="button" id="astra-kedi-an"></button>' +
+                '<div class="kt">AYAR</div>' +
+                '<button type="button" id="astra-kedi-ay"></button>';
+            k.addEventListener('click', e => { e.preventDefault(); e.stopPropagation(); m.style.display = m.style.display === 'block' ? 'none' : 'block'; });
+            m.querySelector('#astra-kedi-an').addEventListener('click', e => { e.stopPropagation(); sonAnlik(); m.style.display = 'none'; });
+            m.querySelector('#astra-kedi-ay').addEventListener('click', e => { e.stopPropagation(); sonCevir(); });
+            document.addEventListener('click', e => { if (!m.contains(e.target) && e.target !== k) m.style.display = 'none'; }, true);
+            document.body.appendChild(m); document.body.appendChild(k);
         }
-        if (w.nextElementSibling !== ilk) ilk.parentElement.insertBefore(w, ilk);   // ilk gizli kutunun hemen önüne
         sonEtiket();
     }
     function sonIsaretle() {   // kutunun dış sütununu bul ve işaretle (Teklifler kutusunun kendi kimliği yok)
