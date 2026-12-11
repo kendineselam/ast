@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Astr
 // @namespace    astra-sade-tema
-// @version      4.1
+// @version      3.8
 // @description  Anadolu Sigorta Astra arayüzünü sadeleştirir, modern ve profesyonel bir görünüm verir
 // @match        https://astra.anadolusigorta.com.tr/*
 // @run-at       document-start
@@ -16,20 +16,8 @@
     // =====================================================================
     const TIMER_CARPAN = 1;   // 1 = kapalı (güvenli). Site içi beklemeleri kısaltmak için 0.5 veya 0.3 dene; sorun çıkarsa 1 yap
     const HOP_AKTIF = true;   // false yaparsan otomatik makbuz geçişi tamamen kapanır
-    // İndirilen dosya adındaki ürün kısa adı: kod -> ad. Listede yoksa aşağıdaki kurallara bakılır.
+    // İndirilen dosya adındaki ürün kısa adı: kod -> ad. Listede yoksa ürün adının tamamı (sondaki SİGORTASI hariç) kullanılır.
     const URUN_KISA_AD = { '439': 'TIBBİ' };
-    // Ürün adında bu kelimeler geçerse kısa ad kullanılır (yukarıdan aşağıya ilk eşleşen kazanır)
-    const URUN_KISA_KURAL = [
-        [/HEK[İI]M/, 'HEKİM'],
-        [/MESLEK/, 'MESLEKİ'],
-        [/TIBB[İI]/, 'TIBBİ']
-    ];
-    function kisaUrun(tam) {
-        if (!tam || tam === '-') return '';
-        const U = tam.toLocaleUpperCase('tr');
-        for (const [re, ad] of URUN_KISA_KURAL) if (re.test(U)) return ad;
-        return U.replace(/\s+S[İI]GORTA(SI)?\s*$/, '').replace(/\s*SORUMLULU[KĞ]U?/g, '').trim();
-    }
     const PDF_ARAC_CUBUGU_GIZLE = true;   // true: pencerede tarayıcının kendi PDF araç çubuğu (kodlu adla indiren indirme düğmesi) gizlenir, sadece bizim İNDİR kullanılır
     const FX_KAPAT = true;    // false yaparsan jQuery animasyonları site gibi kalır
     (function turbo() {
@@ -71,12 +59,13 @@
     const wantView = () => Date.now() < wantUntil;
     const consumeView = () => { wantUntil = 0; };
 
-    // ---- Dosya adı: MÜŞTERİ ÜRÜN POL/MAKBUZ YIL  |  TEKLİF NO ÜRÜN TEKLİF YIL ----
+    // ---- Dosya adı: MÜŞTERİ ÜRÜN POLİÇE/TEKLİF/MAKBUZ ----
     const infoByPol = {};   // sorgu bitince etiketler boşalsa da ad/ürün kalsın
     const okTxt = t => !!t && t !== '-';
-    function readDonem() {   // lbl_BaslamaTarih (24/11/2026) -> "2026"
+    const AYLAR = ['OCAK', 'ŞUBAT', 'MART', 'NİSAN', 'MAYIS', 'HAZİRAN', 'TEMMUZ', 'AĞUSTOS', 'EYLÜL', 'EKİM', 'KASIM', 'ARALIK'];
+    function readDonem() {   // lbl_BaslamaTarih (24/11/2026) -> "KASIM 2026"
         const m = txtOf(document.getElementById('lbl_BaslamaTarih')).match(/(\d{1,2})[\/.\-](\d{1,2})[\/.\-](\d{4})/);
-        return (m && +m[2] >= 1 && +m[2] <= 12) ? m[3] : '';
+        return (m && +m[2] >= 1 && +m[2] <= 12) ? AYLAR[+m[2] - 1] + ' ' + m[3] : '';
     }
     function readInfo() {
         let ad = txtOf(document.getElementById('lbl_SIGORTA_ETTIREN'));
@@ -86,8 +75,8 @@
         const m = ur.match(/^\s*(\d+)\s*-\s*(.*)$/);
         const kod = m ? m[1] : '';
         const tam = (m ? m[2] : ur).trim();
-        // önce koda göre kısa ad, yoksa ürün adındaki kelimelere göre kısa ad
-        const urun = URUN_KISA_AD[kod] || kisaUrun(tam);
+        // listede kısa adı varsa onu, yoksa ürün adının tamamını (sondaki "SİGORTASI" hariç) kullan
+        const urun = URUN_KISA_AD[kod] || (okTxt(tam) ? tam.replace(/\s+S[İIi]GORTA(SI)?\s*$/i, '').trim() : '');
         const durum = txtOf(document.getElementById('lbl_DURUM')).toLocaleLowerCase('tr');
         const tur = (labelPol() && !/teklif/.test(durum)) ? 'POLİÇE' : 'TEKLİF';
         return { ad: okTxt(ad) ? ad : '', urun, tur, donem: readDonem() };
@@ -105,19 +94,10 @@
     function adlandir(tur, idx, toplam) {
         const i = getInfo();
         if (!i || !i.ad) return '';
-        let kisi;
-        if (tur === 'TEKLİF') {
-            // teklifte müşteri adı yerine teklif no
-            const tn = [curTek, txtOf(document.getElementById('lbl_TeklifNo'))].find(okTxt) || '';
-            kisi = tn || (/\*/.test(i.ad) ? (polNo() || '') : i.ad);
-        } else {
-            // site müşteri adını maskelemişse (Y***N D***L) poliçe/teklif numarasını kullan
-            kisi = /\*/.test(i.ad) ? (polNo() || curTek || '') : i.ad;
-        }
+        // site müşteri adını maskelemişse (Y***N D***L) gerçek ad yoktur: poliçe/teklif numarasını kullan
+        const kisi = /\*/.test(i.ad) ? (polNo() || curTek || '') : i.ad;
         if (!kisi) return '';
-        const etiket = tur === 'POLİÇE' ? 'POL' : tur;
-        const yil = i.donem || String(new Date().getFullYear());
-        const parca = [kisi, i.urun, etiket + (toplam > 1 ? ' ' + (idx + 1) : ''), yil].filter(Boolean).join(' ');
+        const parca = [kisi, i.urun, i.donem, tur + (toplam > 1 ? ' ' + (idx + 1) : '')].filter(Boolean).join(' ');
         return parca.toLocaleUpperCase('tr').replace(/[\\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim() + '.pdf';
     }
 
@@ -245,7 +225,7 @@
     const helperSurum = () => parseFloat(document.documentElement.getAttribute('data-astra-helper') || '0');
     const gunStr = () => { const d = new Date(), z = n => String(n).padStart(2, '0'); return z(d.getDate()) + '.' + z(d.getMonth() + 1) + '.' + d.getFullYear(); };
     const gunAd = tur => gunStr() + ' ' + tur;                       // örn. 24.11.2026 Poliçeler
-    const turAd = ad => /TEKLİF( \d+)? \d{4}\.pdf$/i.test(ad || '') ? 'Teklifler' : 'Poliçeler';   // makbuz da poliçelerle gider
+    const turAd = ad => /TEKLİF\.pdf$/i.test(ad || '') ? 'Teklifler' : 'Poliçeler';   // makbuz da poliçelerle gider
     const idbOpen = () => new Promise((res, rej) => { const r = indexedDB.open('astra-tema', 1); r.onupgradeneeded = () => r.result.createObjectStore('kv'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
     async function idbGet(k) { const db = await idbOpen(); return new Promise((res, rej) => { const q = db.transaction('kv').objectStore('kv').get(k); q.onsuccess = () => res(q.result); q.onerror = () => rej(q.error); }); }
     async function idbSet(k, v) { const db = await idbOpen(); return new Promise((res, rej) => { const q = db.transaction('kv', 'readwrite').objectStore('kv').put(v, k); q.onsuccess = () => res(); q.onerror = () => rej(q.error); }); }
@@ -318,7 +298,7 @@
     }
     // Seçili klasörde (sırayla: kendisi, içindekiler, bir alt seviye) adı "poliç..." ile başlayan klasörü bulur.
     // Büyük/küçük harf, İ/ı, Ç/C ve birleşik/ayrık Türkçe karakter farkı önemli değil: POLİÇELER, Poliçeler, POLICELER...
-    const polAdi = ad => ad.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLocaleLowerCase('tr').replace(/ı/g, 'i').replace(/ç/g, 'c').trim();
+    const polAdi = ad => ad.normalize('NFD').replace(/[̀-ͯ]/g, '').toLocaleLowerCase('tr').replace(/ı/g, 'i').replace(/ç/g, 'c').trim();
     const polMu = ad => /^polic/.test(polAdi(ad));
     async function policeKlasoru() {
         if (!dirHandle) return null;
@@ -561,11 +541,7 @@
             vSet('doc', 'Makbuz', directUrl, adlandir('MAKBUZ', 0, 1) || fname);
         } else {
             const lb = lastThumbLabel || title;
-            // Sadece kart etiketi TAM "TEKLİF" veya "POLİÇE" ise teklif/poliçe say (ÜRÜN KARTI, BİLGİLENDİRME vb. türsüz kalır)
-            const lbN = lb.trim().toLocaleUpperCase('tr');
-            const tur = lastThumbLabel
-                ? (lbN === 'TEKLİF' ? 'TEKLİF' : (lbN === 'POLİÇE' ? 'POLİÇE' : ''))
-                : (/tekl/i.test(title) ? 'TEKLİF' : (/pol/i.test(title) ? 'POLİÇE' : ''));
+            const tur = /^\s*tekl/i.test(lb) ? 'TEKLİF' : (/^\s*pol/i.test(lb) ? 'POLİÇE' : (/tekl/i.test(title) ? 'TEKLİF' : (/pol/i.test(title) ? 'POLİÇE' : '')));
             V.mode = tur === 'TEKLİF' ? 'teklif' : (tur === 'POLİÇE' ? 'police' : '');
             vSet('doc', title, mkUrl(), (tur && adlandir(tur)) || fname);
             lastThumbLabel = '';
@@ -613,7 +589,7 @@
                     Array.from(document.querySelectorAll('#carouselImages li')).find(x => {
                         if (x.classList.contains('astra-makbuz-card')) return false;
                         const lb = x.querySelector('a label'); const n = ((lb && lb.textContent) || '').trim().toLocaleUpperCase('tr');
-                        return n === tur;
+                        return n === tur || n.indexOf(tur) === 0;
                     });
                 const li = await waitFor(bulKart, 6000);
                 if (V.ov !== cur) return;
@@ -683,9 +659,7 @@
     const origAClick = HTMLAnchorElement.prototype.click;
     function renameDl(name) {
         const n = String(name || '');
-        // Sadece adı TAM "POLİÇE" / "TEKLİF" olanlar yeniden adlandırılır (ÜRÜN KARTI, BİLGİLENDİRME vb. kendi adıyla iner)
-        const nn = n.replace(/\.pdf$/i, '').trim().toLocaleUpperCase('tr');
-        const kind = nn === 'POLİÇE' ? 'POLİÇE' : (nn === 'TEKLİF' ? 'TEKLİF' : '');
+        const kind = /^\s*pol/i.test(n) ? 'POLİÇE' : (/^\s*tekl/i.test(n) ? 'TEKLİF' : '');
         return kind ? adlandir(kind) : '';
     }
     function tryIntercept(a) {
@@ -1990,7 +1964,7 @@
                 '#astra-go .ag-i{display:flex;align-items:center;gap:12px;width:100%;box-sizing:border-box;text-align:left;padding:12px;margin:0 0 12px;border:1px solid #e5e9f2;border-left-width:5px;border-radius:12px;background:#f8fafc;cursor:pointer;transition:all .15s;}' +
                 '#astra-go .ag-i:last-of-type{margin-bottom:0;}' +
                 '#astra-go .ag-i:hover{background:#fff;transform:translateX(3px);box-shadow:0 6px 16px rgba(15,23,42,.14);}' +
-                '#astra-go .ag-g{border-left-color:#16a34a;}#astra-go .ag-d{border-left-color:#2563eb;}' +
+                '#astra-go .ag-set{border-left-color:#64748b;margin-top:0;}#astra-go .ag-g{border-left-color:#16a34a;}#astra-go .ag-d{border-left-color:#2563eb;}' +
                 '#astra-go .ag-ic{flex:none;width:38px;height:38px;border-radius:10px;display:flex;align-items:center;justify-content:center;font-size:19px;color:#fff;}' +
                 '#astra-go .ag-g .ag-ic{background:#16a34a;}#astra-go .ag-d .ag-ic{background:#2563eb;}' +
                 '#astra-go .ag-t{font:700 13.5px Segoe UI,system-ui,Arial,sans-serif;color:#0f172a;line-height:1.25;}' +
@@ -2005,8 +1979,13 @@
             '<div data-m><div class="ag-h">Hızlı geçiş</div>' +
             '<button type="button" class="ag-i ag-g" data-g="genel"><span class="ag-ic">＋</span><span><div class="ag-t">Teklif / Poliçe / Ek Girişi</div><div class="ag-s">Yeni kayıt oluştur</div></span></button>' +
             '<button type="button" class="ag-i ag-d" data-g="detay"><span class="ag-ic">🔎</span><span><div class="ag-t">Teklif / Poliçe / Ek Detay Görüntüleme</div><div class="ag-s">Kayıt ara ve görüntüle</div></span></button>' +
+            '<div class="ag-h" style="padding-top:12px;">Ayarlar</div>' +
+            '<button type="button" class="ag-i ag-set" data-son><span class="ag-ic" style="background:#64748b;">👁</span><span><div class="ag-t" data-sont></div><div class="ag-s">Ana sayfadaki "Son İşlem Yapılan" kutuları</div></span></button>' +
             '<div data-t></div></div>';
         const menu = w.querySelector('[data-m]'), msg = w.querySelector('[data-t]');
+        const sonBtn = w.querySelector('[data-son]'), sonYaz = () => { w.querySelector('[data-sont]').textContent = sonGoster() ? 'Son işlemler: AÇIK (gizle)' : 'Son işlemler: GİZLİ (göster)'; };
+        sonYaz();
+        sonBtn.addEventListener('click', e => { e.stopPropagation(); try { localStorage.setItem(SON_ANAHTAR, sonGoster() ? '0' : '1'); } catch (x) {} sonUygula(); sonYaz(); });
         const mesaj = t => { msg.textContent = t; msg.style.display = t ? 'block' : 'none'; };
         const ac = () => { menu.style.display = menu.style.display === 'block' ? 'none' : 'block'; };
         w.querySelector('[data-b]').addEventListener('click', e => { e.stopPropagation(); mesaj(''); ac(); });
@@ -2020,9 +1999,9 @@
         document.body.appendChild(w);
     }
 
-    // ---- SBM OTO: Değer Kodu alanı ekrana gelince, o alanın altında yanıp sönen düğme + Değer alanlarını otomatik doldur ----
+    // ---- SBM OTO: kutunun en altında yanıp sönen düğme + Değer alanlarını otomatik doldur ----
     const SBM_KOD = '9d21cf41f7ee94e5380a2e678dba9050';   // #selectPQValueCode_2129 alanına yazılır
-    const SBM_DEGER = '99999';                             // #inputPQValue_1671 alanı boşsa kendisi gelir
+    const SBM_DEGER = '9999';                              // #inputPQValue_1671 alanı boşsa kendisi gelir
     function yazDeger(el, v) {
         try {
             const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
@@ -2049,26 +2028,15 @@
     }
     function sbmOto() {
         sbmDegerler();
-        const inp = document.getElementById('selectPQValueCode_2129');
+        const area = document.getElementById('production-box-area-content');
+        const body = area && area.parentElement;
         let b = document.getElementById('astra-sbm-oto');
-        // Çıpa: "MÜKERRER POLİÇE/TEKLİF BİLGİLERİ" düğmesi (varsa SBM OTO onun biraz altında durur)
-        const muk = document.getElementById('btn_soru_grup_66866') || document.querySelector('button[onclick*="Get_Header_Soru_Detay_02(\'275\'"]');
-        const mukVar = !!(muk && visible(muk));
-        // Buton SADECE "SBM OTORİZASYON KODU" satırı (Değer Kodu kutusu) gerçekten ekrandayken var olur
-        let satirVar = false;
-        if (inp && visible(inp)) {
-            const tr = inp.closest('tr.question-row') || inp.closest('tr');
-            const r = inp.getBoundingClientRect();
-            const cs = getComputedStyle(inp);
-            const adOk = !tr || /SBM\s*OTOR/i.test(tr.textContent || '');
-            satirVar = r.width > 0 && r.height > 0 && cs.visibility !== 'hidden' && cs.display !== 'none' && adOk;
-        }
-        if (!satirVar) { if (b) b.remove(); return; }
+        if (!body) { if (b) b.remove(); return; }
         if (!document.getElementById('astra-sbm-css')) {
             const st = document.createElement('style'); st.id = 'astra-sbm-css';
             st.textContent =
                 '@keyframes astraSbm{0%,100%{background:#dc2626;box-shadow:0 0 0 0 rgba(220,38,38,.55);}50%{background:#f97316;box-shadow:0 0 0 10px rgba(249,115,22,0);}}' +
-                '#astra-sbm-oto{display:block;width:100%;margin:40px 0 4px;padding:13px 16px;border:0;border-radius:12px;color:#fff;font:800 15px Segoe UI,system-ui,Arial,sans-serif;letter-spacing:.6px;cursor:pointer;animation:astraSbm 1s ease-in-out infinite;}' +
+                '#astra-sbm-oto{display:block;width:100%;margin:12px 0 4px;padding:13px 16px;border:0;border-radius:12px;color:#fff;font:800 15px Segoe UI,system-ui,Arial,sans-serif;letter-spacing:.6px;cursor:pointer;animation:astraSbm 1s ease-in-out infinite;}' +
                 '#astra-sbm-oto[data-done="1"]{animation:none;background:#16a34a;}' +
                 '#astra-sbm-oto:hover{filter:brightness(1.1);}';
             document.head.appendChild(st);
@@ -2078,85 +2046,33 @@
             b.id = 'astra-sbm-oto'; b.type = 'button'; b.textContent = '⚡ SBM OTO';
             b.addEventListener('click', e => { e.preventDefault(); e.stopPropagation(); sbmOtoBas(b); });
         }
-        if (mukVar) {
-            // Mükerrer düğmesinin hemen altına, yapışık olmasın diye biraz boşluk bırakarak koy
-            b.style.margin = '14px 0 4px';
-            if (b.previousElementSibling !== muk) muk.insertAdjacentElement('afterend', b);
-        } else {
-            // Mükerrer düğmesi yoksa eski davranış: Değer Kodu alanının kutusunun en altına
-            b.style.margin = '';
-            const kap = inp.closest('.box-body') || inp.closest('.row') || inp.parentElement;
-            if (kap && kap.lastElementChild !== b) kap.appendChild(b);
-        }
+        if (body.lastElementChild !== b) body.appendChild(b);   // her zaman kutunun en altında
     }
 
-    // ---- select2 arama kutusu donmasın (hastane / adres arama): harf harf değil, yazmayı bırakınca bir kez ara ----
-    const ARAMA_GECIKME = 350;   // ms. Hâlâ takılırsa 500 yap, daha hızlı sonuç istersen 250
-    (function select2Hizli() {
-        const sayac = new WeakMap();
-        const gec = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Enter', 'Escape', 'Tab', 'Shift', 'Control', 'Alt', 'Home', 'End', 'PageUp', 'PageDown']);
-        function tut(e) {
-            const el = e.target;
-            if (!el || !el.classList || !el.classList.contains('select2-search__field')) return;
-            if (e.__astraGec) return;                                  // bizim gönderdiğimiz olay: select2'ye geçsin
-            if (e.type === 'keyup' && gec.has(e.key)) return;         // yön tuşları/Enter hemen çalışsın
-            e.stopImmediatePropagation();                              // her harfte filtrelemeyi engelle
-            clearTimeout(sayac.get(el));
-            sayac.set(el, setTimeout(() => {
-                const ev = new Event('input', { bubbles: true });
-                ev.__astraGec = true;
-                el.dispatchEvent(ev);                                  // yazmayı bırakınca tek sefer ara
-            }, ARAMA_GECIKME));
-        }
-        document.addEventListener('keyup', tut, true);
-        document.addEventListener('input', tut, true);
+
+    // ---- Astra'nın ana sayfaya eklediği "Son İşlem Yapılan Poliçeler / Teklifler" kutuları ----
+    // Varsayılan GİZLİ (eski ve yeni temada). 😉 menüsündeki "Son işlemler" düğmesiyle açılıp kapanır.
+    const SON_ANAHTAR = 'astraSonGoster';   // '1' = göster, yoksa gizli
+    const sonGoster = () => { try { return localStorage.getItem(SON_ANAHTAR) === '1'; } catch (e) { return false; } };
+    function sonUygula() { document.documentElement.classList.toggle('astra-son-gizle', !sonGoster()); }
+    (function sonCss() {
+        const st = document.createElement('style'); st.id = 'astra-son-css';
+        st.textContent = 'html.astra-son-gizle #divPoliceLast10_con, html.astra-son-gizle .astra-son-kutu { display: none !important; }';
+        (document.head || document.documentElement).appendChild(st);
+        sonUygula();
     })();
-
-    // ---- select2 listeleri (Değer Kodu vb.): aynı liste ikinci kez istenirse önbellekten anında gelsin ----
-    const AJ_CACHE = {};
-    let sel2Zaman = 0;
-    const sel2Isaretle = e => { try { if (e.target && e.target.closest && e.target.closest('.select2-container, .select2-selection, .select2-search__field, .select2-dropdown')) sel2Zaman = Date.now(); } catch (x) {} };
-    document.addEventListener('mousedown', sel2Isaretle, true);
-    document.addEventListener('keydown', sel2Isaretle, true);
-    document.addEventListener('keyup', sel2Isaretle, true);
-    function wrapAjax() {
-        const $ = window.jQuery;
-        if (!$ || typeof $.ajax !== 'function' || $.ajax.__astra) return;
-        const orig = $.ajax;
-        const yeni = function (a, b) {
-            try {
-                const o = (a && typeof a === 'object') ? a : null;
-                if (o && typeof o.url === 'string' && o.async !== false && Date.now() - sel2Zaman < 3000 && (typeof o.success === 'function' || !o.success)) {
-                    const tip = String(o.type || o.method || 'GET').toUpperCase();
-                    const key = tip + ' ' + o.url + ' ' + (typeof o.data === 'string' ? o.data : JSON.stringify(o.data || ''));
-                    const hit = AJ_CACHE[key];
-                    if (hit && Date.now() - hit.t < 600000) {
-                        const d = $.Deferred();
-                        const p = d.promise(); p.abort = function () {};
-                        setTimeout(() => {
-                            try { if (o.success) o.success.call(o.context || o, hit.data, 'success', p); } catch (e) {}
-                            try { if (o.complete) o.complete.call(o.context || o, p, 'success'); } catch (e) {}
-                            d.resolve(hit.data, 'success', p);
-                        }, 0);
-                        return p;
-                    }
-                    const o2 = Object.assign({}, o);
-                    const s = o.success;
-                    o2.success = function (data) {
-                        AJ_CACHE[key] = { data, t: Date.now() };
-                        if (s) return s.apply(this, arguments);
-                    };
-                    return orig.call(this, o2);
-                }
-            } catch (e) { /* sessizce geç */ }
-            return orig.apply(this, arguments);
-        };
-        yeni.__astra = true;
-        Object.keys(orig).forEach(k => { try { yeni[k] = orig[k]; } catch (e) {} });
-        $.ajax = yeni;
+    function sonIsaretle() {   // kutunun dış sütununu bul ve işaretle (Teklifler kutusunun kendi kimliği yok)
+        ['divPoliceLast10', 'divTeklifLast10'].forEach(id => {
+            const t = document.getElementById(id);
+            const bx = t && t.closest('.box');
+            if (!bx || bx.classList.contains('astra-son-kutu')) return;
+            const p = bx.parentElement;
+            const hedef = (p && /(^|\s)col-/.test(p.className) && p.children.length === 1) ? p : bx;
+            hedef.classList.add('astra-son-kutu');
+        });
     }
 
-    function run() { snapInfo(); fab(); kisayol(); sbmOto(); wrapGetView(); wrapAjax(); badgeify(); sortDocs(); wrapPdfMake(); addMakbuz(); autoHop(); launcher(); }
+    function run() { snapInfo(); fab(); kisayol(); sbmOto(); sonIsaretle(); wrapGetView(); badgeify(); sortDocs(); wrapPdfMake(); addMakbuz(); autoHop(); launcher(); }
 
     // Debounce: sayfa her değiştiğinde değil, sakinleşince bir kez çalışır
     let timer = 0;
@@ -2168,7 +2084,7 @@
     document.addEventListener('click', () => setTimeout(schedule, 300), true);
 
     function init() {
-        toast('Astra Tema v4.1 yüklendi', 3500);
+        toast('Astra Tema v2.8 yüklendi', 3500);
         loadDir();
         try {
             const g = sessionStorage.getItem('astraGo');
@@ -2178,14 +2094,7 @@
             }
         } catch (e) { /* sessizce geç */ }
         run();
-        new MutationObserver(muts => {
-            // select2 açılır listesindeki değişiklikler için sayfayı yeniden tarama (donmanın ikinci nedeni)
-            const sadece = muts.every(m => {
-                const n = m.target.nodeType === 1 ? m.target : m.target.parentElement;
-                return n && n.closest && n.closest('.select2-container, .select2-dropdown, .select2-results');
-            });
-            if (!sadece) schedule();
-        }).observe(document.body, { childList: true, subtree: true });
+        new MutationObserver(schedule).observe(document.body, { childList: true, subtree: true });
     }
 
     if (document.body) init();
