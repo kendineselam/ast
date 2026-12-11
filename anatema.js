@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Astr
 // @namespace    astra-sade-tema
-// @version      3.8
+// @version      3.9
 // @description  Anadolu Sigorta Astra arayüzünü sadeleştirir, modern ve profesyonel bir görünüm verir
 // @match        https://astra.anadolusigorta.com.tr/*
 // @run-at       document-start
@@ -1983,9 +1983,9 @@
             '<button type="button" class="ag-i ag-set" data-son><span class="ag-ic" style="background:#64748b;">👁</span><span><div class="ag-t" data-sont></div><div class="ag-s">Ana sayfadaki "Son İşlem Yapılan" kutuları</div></span></button>' +
             '<div data-t></div></div>';
         const menu = w.querySelector('[data-m]'), msg = w.querySelector('[data-t]');
-        const sonBtn = w.querySelector('[data-son]'), sonYaz = () => { w.querySelector('[data-sont]').textContent = sonGoster() ? 'Son işlemler: AÇIK (gizle)' : 'Son işlemler: GİZLİ (göster)'; };
-        sonYaz();
-        sonBtn.addEventListener('click', e => { e.stopPropagation(); try { localStorage.setItem(SON_ANAHTAR, sonGoster() ? '0' : '1'); } catch (x) {} sonUygula(); sonYaz(); });
+        const sonBtn = w.querySelector('[data-son]');
+        w.querySelector('[data-sont]').textContent = sonGoster() ? 'Son işlemler: AÇIK (gizle)' : 'Son işlemler: GİZLİ (göster)';
+        sonBtn.addEventListener('click', e => { e.stopPropagation(); sonCevir(); });
         const mesaj = t => { msg.textContent = t; msg.style.display = t ? 'block' : 'none'; };
         const ac = () => { menu.style.display = menu.style.display === 'block' ? 'none' : 'block'; };
         w.querySelector('[data-b]').addEventListener('click', e => { e.stopPropagation(); mesaj(''); ac(); });
@@ -2061,6 +2061,32 @@
         (document.head || document.documentElement).appendChild(st);
         sonUygula();
     })();
+    function sonEtiket() {   // tüm düğmelerin yazısını güncelle (ana sayfadaki yerinde düğme + 😉 menüsü)
+        const a = sonGoster();
+        const g = document.getElementById('astra-son-btn'); if (g) g.textContent = a ? '👁  Son işlemleri gizle' : '👁  Son işlemleri göster';
+        const m = document.querySelector('#astra-go [data-sont]'); if (m) m.textContent = a ? 'Son işlemler: AÇIK (gizle)' : 'Son işlemler: GİZLİ (göster)';
+    }
+    function sonCevir() {
+        try { localStorage.setItem(SON_ANAHTAR, sonGoster() ? '0' : '1'); } catch (e) {}
+        sonUygula(); sonEtiket();
+    }
+    function sonDugme() {   // kutuların bulunduğu yerde küçük bir aç/kapat düğmesi (kutular gizliyken de görünür)
+        const ilk = document.querySelector('.astra-son-kutu');
+        let w = document.getElementById('astra-son-tg');
+        if (!ilk) { if (w) w.remove(); return; }
+        if (!w) {
+            w = document.createElement('div');
+            w.id = 'astra-son-tg';
+            w.style.cssText = 'flex:0 0 100%;width:100%;clear:both;float:none;padding:2px 15px 8px;box-sizing:border-box;';
+            const b = document.createElement('button');
+            b.id = 'astra-son-btn'; b.type = 'button';
+            b.style.cssText = 'padding:6px 14px;border:1px dashed #94a3b8;border-radius:999px;background:#f8fafc;color:#475569;font:700 12.5px Segoe UI,system-ui,Arial,sans-serif;cursor:pointer;';
+            b.addEventListener('click', e => { e.preventDefault(); e.stopPropagation(); sonCevir(); });
+            w.appendChild(b);
+        }
+        if (w.nextElementSibling !== ilk) ilk.parentElement.insertBefore(w, ilk);   // ilk gizli kutunun hemen önüne
+        sonEtiket();
+    }
     function sonIsaretle() {   // kutunun dış sütununu bul ve işaretle (Teklifler kutusunun kendi kimliği yok)
         ['divPoliceLast10', 'divTeklifLast10'].forEach(id => {
             const t = document.getElementById(id);
@@ -2070,6 +2096,7 @@
             const hedef = (p && /(^|\s)col-/.test(p.className) && p.children.length === 1) ? p : bx;
             hedef.classList.add('astra-son-kutu');
         });
+        sonDugme();
     }
 
     function run() { snapInfo(); fab(); kisayol(); sbmOto(); sonIsaretle(); wrapGetView(); badgeify(); sortDocs(); wrapPdfMake(); addMakbuz(); autoHop(); launcher(); }
