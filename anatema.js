@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Astr
 // @namespace    astra-sade-tema
-// @version      9.0
+// @version      9.2
 // @description  Anadolu Sigorta Astra arayüzünü sadeleştirir, modern ve profesyonel bir görünüm verir
 // @match        https://astra.anadolusigorta.com.tr/*
 // @run-at       document-start
@@ -2345,7 +2345,7 @@
             if (var_ && kutu.contains(var_)) return;
             if (var_) var_.remove();
             const p = document.createElement('div'); p.id = 'ap-panel';
-            p.innerHTML = '<div class="ap-yap"><div class="ap-ic">📋</div><div class="ap-tx"><b>Doktor bilgisini yapıştır, hepsi kendiliğinden dolsun</b><textarea id="ap-yapistir" placeholder="WhatsApp\'ta Özetle yaptıysan buraya tıkla, kendiliğinden gelir (ya da Ctrl+V)"></textarea></div><button type="button" id="ap-doldur">⚡ DOLDUR</button></div>';
+            p.innerHTML = '<div class="ap-yap"><div class="ap-ic">📋</div><div class="ap-tx"><b>Doktor bilgisini yapıştır, hepsi kendiliğinden dolsun</b><textarea id="ap-yapistir" placeholder="WhatsApp\'ta Özetle yapınca buraya kendiliğinden gelir (ya da Ctrl+V)"></textarea></div><button type="button" id="ap-doldur">⚡ DOLDUR</button></div>';
             kutu.insertBefore(p, kutu.firstChild);
             const ta = p.querySelector('#ap-yapistir'), bt = p.querySelector('#ap-doldur');
             const durum = () => {   // metin varsa DOLDUR yanar; yoksa sönük; doldurulduktan sonra sakinleşir
@@ -2353,23 +2353,13 @@
                 bt.classList.toggle('ap-bos', !var2); bt.classList.toggle('ap-hazir', hazir);
             };
             ta.addEventListener('input', durum); durum();
-            p.addEventListener('pointerdown', () => { if (panoAl) panoAl(); });   // tıklama = izin penceresi açılabilir (ilk seferde)
             yukle = g => {
-                if (ta.value.trim() && ta.value !== sonPano) return;   // kendi yazdığına dokunma
                 ta.value = g.t; sonPano = g.t; sonTs = g.ts; ta.__yapildi = ''; durum();
-            };
-            panoAl = () => {
-                if (ta.value.trim() && ta.value !== sonPano) return Promise.resolve(false);   // kendi yazdığına dokunma
-                try { if (!navigator.clipboard || !navigator.clipboard.readText) return Promise.resolve(false); } catch (e) { return Promise.resolve(false); }
-                return navigator.clipboard.readText().then(t => {
-                    if (t && t !== sonPano && /(tescil|diploma)\s*no/.test(A(t))) { ta.value = t; sonPano = t; ta.__yapildi = ''; durum(); return true; }
-                    return false;
-                }, () => false);
             };
             ta.addEventListener('paste', () => setTimeout(() => bt.click(), 60));
             ta.addEventListener('paste', () => { ta.__yapildi = ''; });
-            setTimeout(() => { try { gelenYukle(); otoPano(); } catch (e) {} }, 50);
-            bt.addEventListener('click', e => { e.preventDefault(); if (bt.__calis) return; bt.__calis = 1; bt.textContent = '\u2026'; const son = () => { bt.textContent = '\u26A1 DOLDUR'; bt.__calis = 0; }; (panoAl ? panoAl() : Promise.resolve(false)).then(() => doldur(ta.value)).then(r => { ta.__yapildi = ta.value; durum(); if (r.n || r.hedef === 0) { try { sessionStorage.setItem(KUL, String(sonTs)); } catch (e) {} } bt.textContent = r.n ? '\u2714 ' + r.n + ' alan' : !r.ks ? '\u2716 metinde yok' : !r.bul ? '\u2716 kutu bulunamadı' : !r.hedef ? '\u2714 hepsi dolu' : '\u2716 yazılamadı'; setTimeout(son, 1500); }, son); });
+            setTimeout(() => { try { gelenYukle(); } catch (e) {} }, 50);
+            bt.addEventListener('click', e => { e.preventDefault(); if (bt.__calis) return; bt.__calis = 1; bt.textContent = '\u2026'; const son = () => { bt.textContent = '\u26A1 DOLDUR'; bt.__calis = 0; }; doldur(ta.value).then(r => { ta.__yapildi = ta.value; durum(); if (r.n || r.hedef === 0) { try { sessionStorage.setItem(KUL, String(sonTs)); } catch (e) {} } bt.textContent = r.n ? '\u2714 ' + r.n + ' alan' : !r.ks ? '\u2716 metinde yok' : !r.bul ? '\u2716 kutu bulunamadı' : !r.hedef ? '\u2714 hepsi dolu' : '\u2716 yazılamadı'; setTimeout(son, 1500); }, son); });
         }
         function ayikla(metin) {
             const m = A(metin), o = {}; let r;
@@ -2420,7 +2410,7 @@
             console.info('[ASTRA-DOLDUR] dolan:', n);
             return { n, ks: keys0.length, bul, dolu: dolu0, hedef: keys.length };
         }
-        let panoAl = null, sonPano = '', yukle = null, sonTs = 0;
+        let sonPano = '', yukle = null, sonTs = 0;
         const KUL = 'apDokKullanildi';
         // WhatsApp'ta Özetle yapılınca köprü (whatsap.js) özeti sayfa köküne 'data-astra-doktor' olarak koyar; anında kutuya alınır
         function gelenYukle() {
@@ -2431,11 +2421,6 @@
             yukle(g);
         }
         new MutationObserver(gelenYukle).observe(document.documentElement, { attributes: true, attributeFilter: ['data-astra-doktor'] });
-        const otoPano = () => {   // pano izni verilmişse, Astra sekmesine dönünce WhatsApp'tan gelen özeti kutuya alır
-            if (!panoAl || document.visibilityState === 'hidden') return;
-            try { navigator.permissions.query({ name: 'clipboard-read' }).then(r => { if (r.state === 'granted') panoAl(); }, () => {}); } catch (e) {}
-        };
-        window.addEventListener('focus', otoPano); document.addEventListener('visibilitychange', otoPano);
         let zaman = 0;
         const guncelle = () => { clearTimeout(zaman); zaman = setTimeout(() => { if (tablo()) panelYap(); }, 150); };
         new MutationObserver(guncelle).observe(document.documentElement, { childList: true, subtree: true });

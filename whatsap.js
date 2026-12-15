@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Astra WhatsApp Köprüsü
 // @namespace    astra-sade-tema
-// @version      1.7
+// @version      1.8
 // @description  Astra'daki poliçe / makbuz / teklif PDF'lerini WhatsApp Web'de seçtiğin kişiye göndermek için köprü
 // @match        https://astra.anadolusigorta.com.tr/*
 // @match        https://web.whatsapp.com/*
@@ -30,7 +30,7 @@
         // Doktor özeti: WhatsApp'ta (dok.js) Özetle yapılınca buraya düşer; Astra'daki "yapıştır" kutusu bu özniteliği izler
         const OZET = 'astraDoktorOzet';
         const ozetVer = v => { try { const j = JSON.parse(v || 'null'); if (j && j.t && Date.now() - (j.ts || 0) < 30 * 60000) root.setAttribute('data-astra-doktor', JSON.stringify(j)); } catch (e) {} };
-        try { ozetVer(GM_getValue(OZET, 'null')); } catch (e) {}
+        // not: açılışta eski özet alınmaz; yalnızca bu sayfa açıkken WhatsApp'ta yapılan yeni Özetle gelir
         try { GM_addValueChangeListener(OZET, (n, o, yeni) => ozetVer(yeni)); } catch (e) {}
         window.addEventListener('astra-whatsapp-gonder', () => {
             let sonuc = 'err';
