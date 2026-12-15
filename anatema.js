@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Astr
 // @namespace    astra-sade-tema
-// @version      9.6
+// @version      9.7
 // @description  Anadolu Sigorta Astra arayüzünü sadeleştirir, modern ve profesyonel bir görünüm verir
 // @match        https://astra.anadolusigorta.com.tr/*
 // @match        https://asenta.anadolusigorta.com.tr/*
@@ -301,8 +301,11 @@ if (/^asenta\./i.test(location.hostname)) {
   }
 
   function filtre() {
-    const set = ozel ? new Set([ozel]) : (mevcut ? new Set(mevcut.r) : null);
-    satirlar().forEach(tr => {
+    const rows = satirlar();
+    let set = (ozel || !mevcut) ? null : new Set(mevcut.r);
+    // bu sayfadaki tabloda hiç eşleşme yoksa tabloyu boşaltma (sonuçlar açılır listede, diğer sayfalar için)
+    if (set && !rows.some(t => { const n = satirNo(t); return n && set.has(n); })) set = null;
+    rows.forEach(tr => {
       const no = satirNo(tr);
       tr.classList.toggle('asr-gizle', !!(set && no && !set.has(no)));
     });
@@ -381,43 +384,48 @@ if (/^asenta\./i.test(location.hostname)) {
 
   const bekleyip = ms => new Promise(r => setTimeout(r, ms));
   async function ac(no) {
-    ozel = no;
+    ozel = no;           // süzmeyi kapat: tablo olduğu gibi kalır, sadece satır işaretlenir
+    kapali = true;
     filtre();
     sonuc.style.display = 'none';
-    let tr = satirlar().find(t => satirNo(t) === no);
+    const cur = simdiki();
+    const bul = () => satirlar().find(t => satirNo(t) === no);
+    const sayfalar = () => [...document.querySelectorAll('.ant-pagination-item')];
     const ilkSayfa = document.querySelector('.ant-pagination-item-active');
     const ilkSekme = document.querySelector('.ant-radio-button-wrapper-checked');
+    let tr = bul();
+    // 1) doğru sekme: kayıt "Benim Taleplerim" mi "Acentenin Talepleri" listesinde?
     if (!tr) {
-      // başka sayfadaysa sayfaları gez
-      const sayfalar = [...document.querySelectorAll('.ant-pagination-item')];
-      for (const s of sayfalar) {
+      const lt = ['agency', 'user'].find(l => lk[cur + '|' + l] && lk[cur + '|' + l].has(no));
+      const metin = lt === 'user' ? 'Benim Taleplerim' : 'Acentenin Talepleri';
+      const w = [...document.querySelectorAll('.ant-radio-button-wrapper')].find(e => (e.textContent || '').trim() === metin);
+      if (w && !w.classList.contains('ant-radio-button-wrapper-checked')) {
+        w.click();
+        for (let i = 0; i < 10 && !tr; i++) { await bekleyip(300); tr = bul(); }
+      }
+    }
+    // 2) doğru sayfa
+    if (!tr) {
+      const n = sayfalar().length;
+      for (let i = 0; i < n; i++) {
+        const s = sayfalar()[i];   // her turda yeniden al (sayfa yeniden çizilebilir)
+        if (!s) break;
         s.click();
-        await bekleyip(300);
-        filtre();
-        tr = satirlar().find(t => satirNo(t) === no);
+        await bekleyip(400);
+        tr = bul();
         if (tr) break;
       }
     }
     if (!tr) {
-      // "Benim Taleplerim" / "Acentenin Talepleri" sekmesini değiştirip tekrar dene
-      const dig = document.querySelector('.ant-radio-button-wrapper:not(.ant-radio-button-wrapper-checked)');
-      if (dig) {
-        dig.click();
-        for (let i = 0; i < 8 && !tr; i++) { await bekleyip(300); filtre(); tr = satirlar().find(t => satirNo(t) === no); }
-      }
-    }
-    if (!tr) {
-      // bulunamadı: sekmeyi ve sayfayı eski haline getir, tablo boş kalmasın
-      ozel = null; filtre();
-      if (ilkSekme && !ilkSekme.classList.contains('ant-radio-button-wrapper-checked')) ilkSekme.click();
-      await bekleyip(300);
-      const p1 = ilkSayfa && [...document.querySelectorAll('.ant-pagination-item')].find(e => e.textContent === ilkSayfa.textContent);
+      // bulunamadı: sekmeyi ve sayfayı eski haline getir
+      if (ilkSekme && !ilkSekme.classList.contains('ant-radio-button-wrapper-checked')) { ilkSekme.click(); await bekleyip(400); }
+      const p1 = ilkSayfa && sayfalar().find(e => e.textContent === ilkSayfa.textContent);
       if (p1) p1.click();
       return;
     }
     tr.scrollIntoView({ block: 'center', behavior: 'smooth' });
     tr.classList.add('asr-flas');
-    setTimeout(() => tr.classList.remove('asr-flas'), 1400);
+    setTimeout(() => tr.classList.remove('asr-flas'), 1600);
     const hedef = [...tr.querySelectorAll('a,button,[role=button],span')].find(e => (e.textContent || '').trim().toUpperCase() === no) || tr;
     hedef.click();
   }
