@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Astr
 // @namespace    astra-sade-tema
-// @version      7.0
+// @version      7.2
 // @description  Anadolu Sigorta Astra arayüzünü sadeleştirir, modern ve profesyonel bir görünüm verir
 // @match        https://astra.anadolusigorta.com.tr/*
 // @run-at       document-start
@@ -2170,7 +2170,56 @@
             td.appendChild(kutu);
         }
         try { localStorage.removeItem(ANAHTAR); } catch (e) {}   // eski hafızayı sil: ÜRÜN ADI artık kendiliğinden seçilmez, sadece TIBBİ/HEKİM düğmesiyle
-        const tara = () => { const s = document.getElementById(ID); if (s) urunDugme(s); };
+        // ---- KURUM -> İL/İLÇE: hastane seçilince adı ücretsiz harita servisinden (OpenStreetMap) sorulur, il/ilçe sessizce seçilir ----
+        const K_ID = 'selectPQValueCode_217', IL_ID = 'selectPQValueCode_65549', ILCE_ID = 'selectPQValueCode_65550', K_ANAHTAR = 'astraKurumAdres';
+        const kOku = () => { try { return JSON.parse(localStorage.getItem(K_ANAHTAR) || '{}') || {}; } catch (e) { return {}; } };
+        const kYaz = m => { try { localStorage.setItem(K_ANAHTAR, JSON.stringify(m)); } catch (e) {} };
+        let kDin = false;
+        const secMetin = el => ((el.options && el.options[el.selectedIndex]) || {}).text || '';
+        function secBul(sel, bul, bitti) {          // listeyi sessizce açar, bul(adaylar) satırı verirse seçer
+            const j = window.jQuery; if (!j || !sel || !j(sel).data('select2')) { bitti && bitti(false); return; }
+            const $s = j(sel), inst = $s.data('select2'); let m = 0;
+            sessiz(true); $s.select2('open');
+            const son = () => setTimeout(() => sessiz(false), 100);
+            const ara = setInterval(() => {
+                m++;
+                try {
+                    const lis = [].slice.call(inst.$dropdown[0].querySelectorAll('.select2-results__option')).filter(li => li.hasAttribute('aria-selected'));
+                    if (!lis.length && m < 40) return;
+                    clearInterval(ara);
+                    const c = bul(lis.map(li => ({ li, tx: norm(li.textContent) })));
+                    if (c) c.li.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, cancelable: true, view: window }));
+                    $s.select2('close'); son(); bitti && bitti(!!c);
+                } catch (e) { clearInterval(ara); sessiz(false); try { $s.select2('close'); } catch (x) {} bitti && bitti(false); }
+            }, 150);
+        }
+        function kYerles(id, V) {                    // V: haritadan gelen adres parçaları (norm), il ve ilçe kutularını seç
+            const hala = () => { const k = document.getElementById(K_ID); return k && String(k.value) === id; };
+            const bul = a => a.find(c => V.indexOf(c.tx) > -1);
+            const ilce = n => {
+                if (!hala()) return;
+                const s = document.getElementById(ILCE_ID); if (!s) return;
+                secBul(s, bul, ok => { if (!ok && n < 2) setTimeout(() => ilce(n + 1), 1500); else if (!ok) console.log('[Astra KURUM] ilçe bulunamadı:', V); });
+            };
+            const ilS = document.getElementById(IL_ID); if (!ilS) return;
+            secBul(ilS, bul, ok => { if (ok) setTimeout(() => ilce(0), 1300); else console.log('[Astra KURUM] il bulunamadı:', V); });
+        }
+        function kBul(id, ad) {
+            const onb = kOku()[id]; if (onb) { kYerles(id, onb); return; }
+            const url = 'https://nominatim.openstreetmap.org/search?format=jsonv2&addressdetails=1&accept-language=tr&countrycodes=tr&limit=5&q=' + encodeURIComponent(ad);
+            fetch(url).then(r => r.json()).then(list => {
+                const r = (list || []).find(x => x && x.address && (x.category === 'amenity' || x.category === 'healthcare'));   // sadece sağlık kuruluşu / yer sonuçları
+                if (!r) { console.log('[Astra KURUM] haritada bulunamadı:', ad); return; }
+                const V = Object.keys(r.address).filter(k => !/^(country|country_code|postcode|ISO3166.*)$/i.test(k)).map(k => norm(r.address[k])).filter(Boolean);
+                const m = kOku(); m[id] = V; kYaz(m);
+                kYerles(id, V);
+            }).catch(e => console.log('[Astra KURUM] harita isteği olmadı:', e && e.message));
+        }
+        function kDinle() {
+            const j = window.jQuery; if (kDin || !j) return; kDin = true;
+            j(document).on('change', '#' + K_ID, function () { const v = this.value; if (!v) return; const ad = secMetin(this); setTimeout(() => kBul(String(v), ad), 1500); });
+        }
+        const tara = () => { const s = document.getElementById(ID); if (s) urunDugme(s); kDinle(); };
         new MutationObserver(tara).observe(document.documentElement, { childList: true, subtree: true });
         tara();
     })();
@@ -2211,15 +2260,15 @@
         if (!document.getElementById('astra-sbm-css')) {
             const st = document.createElement('style'); st.id = 'astra-sbm-css';
             st.textContent =
-                '@keyframes astraSbm{0%,100%{background:#dc2626;box-shadow:0 0 0 0 rgba(220,38,38,.55);}50%{background:#f97316;box-shadow:0 0 0 10px rgba(249,115,22,0);}}' +
-                '#astra-sbm-oto{display:block;width:100%;margin:12px 0 4px;padding:13px 16px;border:0;border-radius:12px;color:#fff;font:800 15px Segoe UI,system-ui,Arial,sans-serif;letter-spacing:.6px;cursor:pointer;animation:astraSbm 1s ease-in-out infinite;}' +
-                '#astra-sbm-oto[data-done="1"]{animation:none;background:#16a34a;}' +
-                '#astra-sbm-oto:hover{filter:brightness(1.1);}';
+                '#astra-sbm-oto{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;margin:12px 0 4px;padding:10px 16px;border:1.5px solid #0d9488;border-radius:8px;background:#f0fdfa;color:#0f766e;font:600 13px Segoe UI,system-ui,Arial,sans-serif;letter-spacing:.4px;cursor:pointer;transition:background .15s,color .15s,box-shadow .15s;}' +
+                '#astra-sbm-oto:hover{background:#0d9488;color:#fff;box-shadow:0 2px 8px rgba(13,148,136,.25);}' +
+                '#astra-sbm-oto:active{background:#0f766e;color:#fff;}' +
+                '#astra-sbm-oto[data-done="1"]{background:#0d9488;color:#fff;}';
             document.head.appendChild(st);
         }
         if (!b) {
             b = document.createElement('button');
-            b.id = 'astra-sbm-oto'; b.type = 'button'; b.textContent = '⚡ SBM OTO';
+            b.id = 'astra-sbm-oto'; b.type = 'button'; b.textContent = '⚡ SBM OTO';   // yazı aynı kalır (başka kodlar metne bakıyor olabilir)
             b.addEventListener('click', e => { e.preventDefault(); e.stopPropagation(); sbmOtoBas(b); });
         }
         // "İleri" düğmesini bul: SBM OTO onun hemen altına gelsin (bulunamazsa kutunun en altına)
