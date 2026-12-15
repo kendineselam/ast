@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Astr
 // @namespace    astra-sade-tema
-// @version      4.8
+// @version      4.9
 // @description  Anadolu Sigorta Astra arayüzünü sadeleştirir, modern ve profesyonel bir görünüm verir
 // @match        https://astra.anadolusigorta.com.tr/*
 // @run-at       document-start
@@ -2001,7 +2001,7 @@
 
     // ---- ÇALIŞTIĞI KURUM (select2) hızlandırma: Türkçe harf farkı yok (siv = SİVAS), çok kelimeli arama, en çok 60 sonuç çizilir ----
     (function kurumHizli() {
-        const ID = 'selectPQValueCode_217', MAX = 60;
+        const ID = 'selectPQValueCode_217', MAX = 60, BEKLE = 650;
         const norm = t => String(t || '').replace(/İ/g, 'i').replace(/I/g, 'ı').toLowerCase()
             .replace(/ı/g, 'i').replace(/ç/g, 'c').replace(/ğ/g, 'g').replace(/ö/g, 'o').replace(/ş/g, 's').replace(/ü/g, 'u')
             .replace(/\s+/g, ' ').trim();
@@ -2022,9 +2022,17 @@
                 const sel = $('#' + ID); if (!sel.length) return;
                 const inst = sel.data('select2'); if (!inst || inst.__astraHizli) return;
                 const o = inst.options && inst.options.options;
-                if (!o || o.ajax || o.data === undefined && sel.find('optgroup').length) { inst.__astraHizli = 1; return; }
-                o.matcher = matcher;
+                if (!o) return;
                 inst.__astraHizli = 1;
+                if (o.ajax || (inst.dataAdapter && inst.dataAdapter.ajaxOptions)) {
+                    // Liste sunucudan geliyor: her harfte istek atma, yazmayı bırakınca (BEKLE ms) tek istek at
+                    const ao = inst.dataAdapter && inst.dataAdapter.ajaxOptions;
+                    if (ao) ao.delay = BEKLE;
+                    if (o.ajax) o.ajax.delay = BEKLE;
+                    return;
+                }
+                if (o.data === undefined && sel.find('optgroup').length) return;
+                o.matcher = matcher;
             } catch (e) { /* sessizce geç */ }
         }
         // select2 açılırken (liste her yeniden kurulduğunda) yama uygula
