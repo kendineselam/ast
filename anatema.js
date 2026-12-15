@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Astr
 // @namespace    astra-sade-tema
-// @version      7.2
+// @version      7.3
 // @description  Anadolu Sigorta Astra arayüzünü sadeleştirir, modern ve profesyonel bir görünüm verir
 // @match        https://astra.anadolusigorta.com.tr/*
 // @run-at       document-start
@@ -2174,7 +2174,15 @@
         const K_ID = 'selectPQValueCode_217', IL_ID = 'selectPQValueCode_65549', ILCE_ID = 'selectPQValueCode_65550', K_ANAHTAR = 'astraKurumAdres';
         const kOku = () => { try { return JSON.parse(localStorage.getItem(K_ANAHTAR) || '{}') || {}; } catch (e) { return {}; } };
         const kYaz = m => { try { localStorage.setItem(K_ANAHTAR, JSON.stringify(m)); } catch (e) {} };
-        let kDin = false;
+        let kDin = false, kSon = '';
+        let kBilgiTm = 0;
+        function kBilgi(m) {                       // sol altta küçük durum yazısı (kendiliğinden kaybolur)
+            try {
+                let b = document.getElementById('astra-kurum-bilgi');
+                if (!b) { b = document.createElement('div'); b.id = 'astra-kurum-bilgi'; b.style.cssText = 'position:fixed;left:12px;bottom:12px;z-index:2147483000;background:#0f172a;color:#fff;font:12px Segoe UI,Arial,sans-serif;padding:6px 10px;border-radius:6px;opacity:.92;pointer-events:none;max-width:420px;'; document.body.appendChild(b); }
+                b.textContent = m; b.style.display = 'block'; clearTimeout(kBilgiTm); kBilgiTm = setTimeout(() => { b.style.display = 'none'; }, 6000);
+            } catch (e) {}
+        }
         const secMetin = el => ((el.options && el.options[el.selectedIndex]) || {}).text || '';
         function secBul(sel, bul, bitti) {          // listeyi sessizce açar, bul(adaylar) satırı verirse seçer
             const j = window.jQuery; if (!j || !sel || !j(sel).data('select2')) { bitti && bitti(false); return; }
@@ -2199,25 +2207,28 @@
             const ilce = n => {
                 if (!hala()) return;
                 const s = document.getElementById(ILCE_ID); if (!s) return;
-                secBul(s, bul, ok => { if (!ok && n < 2) setTimeout(() => ilce(n + 1), 1500); else if (!ok) console.log('[Astra KURUM] ilçe bulunamadı:', V); });
+                secBul(s, bul, ok => { if (!ok && n < 2) setTimeout(() => ilce(n + 1), 1500); else if (!ok) { console.log('[Astra KURUM] ilçe bulunamadı:', V); kBilgi('📍 İlçe listede bulunamadı (elle seç)'); } else if (ok) kBilgi('📍 İl/ilçe harita ile seçildi'); });
             };
             const ilS = document.getElementById(IL_ID); if (!ilS) return;
-            secBul(ilS, bul, ok => { if (ok) setTimeout(() => ilce(0), 1300); else console.log('[Astra KURUM] il bulunamadı:', V); });
+            secBul(ilS, bul, ok => { if (ok) setTimeout(() => ilce(0), 1300); else { console.log('[Astra KURUM] il bulunamadı:', V); kBilgi('📍 İl listede bulunamadı (elle seç)'); } });
         }
         function kBul(id, ad) {
             const onb = kOku()[id]; if (onb) { kYerles(id, onb); return; }
+            kBilgi('📍 Harita aranıyor…');
             const url = 'https://nominatim.openstreetmap.org/search?format=jsonv2&addressdetails=1&accept-language=tr&countrycodes=tr&limit=5&q=' + encodeURIComponent(ad);
             fetch(url).then(r => r.json()).then(list => {
                 const r = (list || []).find(x => x && x.address && (x.category === 'amenity' || x.category === 'healthcare'));   // sadece sağlık kuruluşu / yer sonuçları
-                if (!r) { console.log('[Astra KURUM] haritada bulunamadı:', ad); return; }
+                if (!r) { console.log('[Astra KURUM] haritada bulunamadı:', ad); kBilgi('📍 Harita bu hastaneyi bulamadı (il/ilçeyi elle seç)'); return; }
                 const V = Object.keys(r.address).filter(k => !/^(country|country_code|postcode|ISO3166.*)$/i.test(k)).map(k => norm(r.address[k])).filter(Boolean);
                 const m = kOku(); m[id] = V; kYaz(m);
                 kYerles(id, V);
-            }).catch(e => console.log('[Astra KURUM] harita isteği olmadı:', e && e.message));
+            }).catch(e => { console.log('[Astra KURUM] harita isteği olmadı:', e && e.message); kBilgi('📍 Harita isteği engellendi/olmadı'); });
         }
         function kDinle() {
             const j = window.jQuery; if (kDin || !j) return; kDin = true;
-            j(document).on('change', '#' + K_ID, function () { const v = this.value; if (!v) return; const ad = secMetin(this); setTimeout(() => kBul(String(v), ad), 1500); });
+            const basla = function () { const v = this.value; if (!v) return; const ad = secMetin(this); const an = v + '|' + Date.now(); if (kSon && kSon.split('|')[0] === String(v) && Date.now() - Number(kSon.split('|')[1]) < 3000) return; kSon = an; setTimeout(() => kBul(String(v), ad), 1500); };
+            j(document).on('change', '#' + K_ID, basla);
+            j(document).on('select2:select', '#' + K_ID, basla);
         }
         const tara = () => { const s = document.getElementById(ID); if (s) urunDugme(s); kDinle(); };
         new MutationObserver(tara).observe(document.documentElement, { childList: true, subtree: true });
