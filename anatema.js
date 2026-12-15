@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Astr
 // @namespace    astra-sade-tema
-// @version      6.3
+// @version      6.4
 // @description  Anadolu Sigorta Astra arayüzünü sadeleştirir, modern ve profesyonel bir görünüm verir
 // @match        https://astra.anadolusigorta.com.tr/*
 // @run-at       document-start
@@ -2077,9 +2077,22 @@
             const m = (i.getAttribute('data-code') || '').match(/\d+/) || (i.getAttribute('title') || '').match(/\((\d+)\)\s*$/);
             return m ? (m[1] || m[0]) : '';
         }
+        const ANAHTAR = 'astraUrunAdiHafiza';   // { "<ilk kutudaki ürün kodu>": {id, text} }
+        const oku = () => { try { return JSON.parse(localStorage.getItem(ANAHTAR) || '{}') || {}; } catch (e) { return {}; } };
+        const yaz = h => { try { localStorage.setItem(ANAHTAR, JSON.stringify(h)); } catch (e) {} };
+        let dinliyor = false, otoYapiyor = false;
+        function dinle() {
+            const j = window.jQuery; if (dinliyor || !j) return; dinliyor = true;
+            j(document).on('change', '#' + ID, function () {
+                if (otoYapiyor) return;                                   // kendi seçtiğimizi kaydetme, sadece senin seçtiğini
+                const k = urunKodu(), s = this; if (!k || !s.value) return;
+                const h = oku(); h[k] = { id: String(s.value), text: (s.options[s.selectedIndex] || {}).text || '' }; yaz(h);
+            });
+        }
         function dene(sel) {
             if (sel.__uaOto) return; sel.__uaOto = 1;
             const j = window.jQuery; if (!j) return;
+            dinle();
             const $s = j(sel); let n = 0;
             const bekle = setInterval(() => {
                 n++;
@@ -2102,9 +2115,10 @@
                             const veri = li => { try { const U = j.fn.select2.amd.require('select2/utils'); const d = U.GetData ? U.GetData(li, 'data') : null; if (d) return d; } catch (e) {} return j(li).data('data') || {}; };
                             const adaylar = lis.map(li => ({ li, ad: norm(li.textContent), id: String(veri(li).id == null ? '' : veri(li).id) }));
                             const kodRe = kod ? new RegExp('(^|[^0-9])' + kod + '([^0-9]|$)') : null;
-                            let bul = (kod && adaylar.find(a => a.id === kod)) || (kodRe && adaylar.find(a => kodRe.test(a.li.textContent))) ||
+                            const hf = kod ? oku()[kod] : null;
+                            let bul = (hf && (adaylar.find(a => a.id === hf.id) || adaylar.find(a => a.ad === norm(hf.text)))) || (kod && adaylar.find(a => a.id === kod)) || (kodRe && adaylar.find(a => kodRe.test(a.li.textContent))) ||
                                 adaylar.find(a => a.ad === hedef) || adaylar.find(a => a.ad && (a.ad.indexOf(hedef) > -1 || hedef.indexOf(a.ad) > -1));
-                            if (bul) bul.li.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, cancelable: true, view: window }));
+                            if (bul) { otoYapiyor = true; bul.li.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, cancelable: true, view: window })); setTimeout(() => { otoYapiyor = false; }, 600); }
                             else console.log('[Astra ÜRÜN ADI] eşleşme yok. Aranan:', hedef, kod, '| Liste:', adaylar.map(a => a.id + ' = ' + a.ad));
                             $s.select2('close');
                         } catch (e) { clearInterval(ara); try { $s.select2('close'); } catch (x) {} }
