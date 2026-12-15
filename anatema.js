@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Astr
 // @namespace    astra-sade-tema
-// @version      9.5
+// @version      9.6
 // @description  Anadolu Sigorta Astra arayüzünü sadeleştirir, modern ve profesyonel bir görünüm verir
 // @match        https://astra.anadolusigorta.com.tr/*
 // @match        https://asenta.anadolusigorta.com.tr/*
@@ -216,7 +216,7 @@ if (/^asenta\./i.test(location.hostname)) {
   }
 
   // ---------- arayüz ----------
-  let kutu, input, rozet, sonuc, ozel = null, mevcut = null;
+  let kutu, input, rozet, sonuc, ozel = null, mevcut = null, kapali = false;
 
   function css() {
     if (document.getElementById('asr-css')) return;
@@ -373,7 +373,7 @@ if (/^asenta\./i.test(location.hostname)) {
 
   function ara() {
     const q = input.value;
-    ozel = null;
+    ozel = null; kapali = false;
     mevcut = esles(q);
     kutu.querySelector('.asr-x').style.display = q ? 'block' : 'none';
     listeyiCiz(); filtre(); rozetYaz();
@@ -385,6 +385,8 @@ if (/^asenta\./i.test(location.hostname)) {
     filtre();
     sonuc.style.display = 'none';
     let tr = satirlar().find(t => satirNo(t) === no);
+    const ilkSayfa = document.querySelector('.ant-pagination-item-active');
+    const ilkSekme = document.querySelector('.ant-radio-button-wrapper-checked');
     if (!tr) {
       // başka sayfadaysa sayfaları gez
       const sayfalar = [...document.querySelectorAll('.ant-pagination-item')];
@@ -404,7 +406,15 @@ if (/^asenta\./i.test(location.hostname)) {
         for (let i = 0; i < 8 && !tr; i++) { await bekleyip(300); filtre(); tr = satirlar().find(t => satirNo(t) === no); }
       }
     }
-    if (!tr) return;
+    if (!tr) {
+      // bulunamadı: sekmeyi ve sayfayı eski haline getir, tablo boş kalmasın
+      ozel = null; filtre();
+      if (ilkSekme && !ilkSekme.classList.contains('ant-radio-button-wrapper-checked')) ilkSekme.click();
+      await bekleyip(300);
+      const p1 = ilkSayfa && [...document.querySelectorAll('.ant-pagination-item')].find(e => e.textContent === ilkSayfa.textContent);
+      if (p1) p1.click();
+      return;
+    }
     tr.scrollIntoView({ block: 'center', behavior: 'smooth' });
     tr.classList.add('asr-flas');
     setTimeout(() => tr.classList.remove('asr-flas'), 1400);
@@ -415,18 +425,38 @@ if (/^asenta\./i.test(location.hostname)) {
   // sonuca tıklayınca: başka listedeyse menüden o sayfaya geç, sonra satırı aç
   async function git(no, slug) {
     ozel = no;
+    kapali = true;
     sonuc.style.display = 'none';
     if (slug && simdiki() !== slug) {
+      const yol = '/pas?islem=' + slug;
+      const bekle2 = async n => { for (let i = 0; i < n; i++) { await bekleyip(250); if (simdiki() === slug && satirlar().length) return true; } return false; };
+      // 1) menüdeki bağlantı varsa ona tıkla
       const a = document.querySelector('a[href*="islem=' + slug + '"]');
-      if (a) {
-        a.click();
-        for (let i = 0; i < 24; i++) {
-          await bekleyip(250);
-          if (simdiki() === slug && satirlar().some(t => satirNo(t) === no)) break;
-        }
+      if (a) { a.click(); if (await bekle2(14)) { await ac(no); return; } }
+      // 2) menü yoksa: adresi değiştirip yönlendiriciye haber ver
+      if (simdiki() !== slug) {
+        try { history.pushState(history.state, '', yol); window.dispatchEvent(new PopStateEvent('popstate', { state: history.state })); } catch (e) {}
+        if (await bekle2(14)) { await ac(no); return; }
       }
+      // 3) olmadıysa sayfayı yeniden aç, yüklenince satırı aç
+      try { sessionStorage.setItem('asrBekleyen', JSON.stringify({ no, slug, ts: Date.now() })); } catch (e) {}
+      location.href = yol;
+      return;
     }
     await ac(no);
+  }
+
+  // sayfa yeniden açıldıktan sonra bekleyen "git"i tamamla
+  function bekleyenIs() {
+    try {
+      const p = JSON.parse(sessionStorage.getItem('asrBekleyen') || 'null');
+      if (!p) return;
+      if (Date.now() - p.ts > 60000) { sessionStorage.removeItem('asrBekleyen'); return; }
+      if (simdiki() !== p.slug || !satirlar().length || !Object.keys(lk).some(k => k.indexOf(p.slug + '|') === 0)) return;
+      sessionStorage.removeItem('asrBekleyen');
+      ozel = p.no; kapali = true;
+      ac(p.no);
+    } catch (e) {}
   }
 
   function kur() {
@@ -461,7 +491,7 @@ if (/^asenta\./i.test(location.hostname)) {
 
     let zm;
     input.addEventListener('input', () => { clearTimeout(zm); zm = setTimeout(ara, 120); hazirla(); });
-    input.addEventListener('focus', () => { hazirla(); if (mevcut) listeyiCiz(); });
+    input.addEventListener('focus', () => { kapali = false; hazirla(); if (mevcut) listeyiCiz(); });
     input.addEventListener('keydown', e => {
       if (e.key === 'Escape') { input.value = ''; ara(); input.blur(); }
       else if (e.key === 'Enter' && mevcut && mevcut.r.length) ac(mevcut.r[0]);
@@ -502,7 +532,7 @@ if (/^asenta\./i.test(location.hostname)) {
   tazele = () => {
     if (!input) return;
     mevcut = esles(input.value);
-    if (document.activeElement === input) listeyiCiz();
+    if (document.activeElement === input && !kapali) listeyiCiz();
     filtre(); rozetYaz();
   };
 
@@ -512,6 +542,7 @@ if (/^asenta\./i.test(location.hostname)) {
     if (!kur()) return;
     const goster = yerles();
     filtre();
+    bekleyenIs();
   }
   const baslat = () => {
     bakim();
