@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Astr
 // @namespace    astra-sade-tema
-// @version      5.7
+// @version      5.9
 // @description  Anadolu Sigorta Astra arayüzünü sadeleştirir, modern ve profesyonel bir görünüm verir
 // @match        https://astra.anadolusigorta.com.tr/*
 // @run-at       document-start
@@ -2002,7 +2002,7 @@
     // ---- ÇALIŞTIĞI KURUM arama kutusu: 1-2 harfte arama yok; 3+ harfte, yazmayı bırakınca (BEKLE ms) tek arama. Açılıştaki liste değişmez ----
     // Astra'nın arama koduna, listeye ve arama kelimesine DOKUNMAZ; yalnız kutuya yazarken select2'ye giden "input/keyup" bildirimini geciktirir.
     (function kurumGecikme() {
-        const ID = 'selectPQValueCode_217', BEKLE = 1500, MIN_HARF = 3;
+        const ID = 'selectPQValueCode_217', BEKLE = 2000, MIN_HARF = 3;
         let tm = 0, gec = false;
         const nav = k => /^(Enter|Tab|Escape|ArrowUp|ArrowDown|ArrowLeft|ArrowRight|Shift|Control|Alt|Meta|Home|End|PageUp|PageDown|CapsLock)$/.test(k);
         function buKutu(el) {
@@ -2025,6 +2025,16 @@
                 try { el.dispatchEvent(new Event('input', { bubbles: true })); } finally { gec = false; }
             }, BEKLE);
         }
+        // Ctrl+Enter: beklemeden hemen ara (normal Enter eskisi gibi seçim yapar)
+        window.addEventListener('keydown', e => {
+            if (e.key !== 'Enter' || !e.ctrlKey || e.shiftKey || e.altKey || !buKutu(e.target)) return;
+            e.preventDefault(); e.stopImmediatePropagation();
+            clearTimeout(tm);
+            const el = e.target, n = String(el.value || '').trim().length;
+            if (n > 0 && n < MIN_HARF) return;
+            gec = true;
+            try { el.dispatchEvent(new Event('input', { bubbles: true })); } finally { gec = false; }
+        }, true);
         window.addEventListener('input', tut, true);
         window.addEventListener('keyup', tut, true);
     })();
