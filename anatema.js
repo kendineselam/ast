@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Astr
 // @namespace    astra-sade-tema
-// @version      5.9
+// @version      6.2
 // @description  Anadolu Sigorta Astra arayüzünü sadeleştirir, modern ve profesyonel bir görünüm verir
 // @match        https://astra.anadolusigorta.com.tr/*
 // @run-at       document-start
@@ -2003,7 +2003,7 @@
     // Astra'nın arama koduna, listeye ve arama kelimesine DOKUNMAZ; yalnız kutuya yazarken select2'ye giden "input/keyup" bildirimini geciktirir.
     (function kurumGecikme() {
         const ID = 'selectPQValueCode_217', BEKLE = 2000, MIN_HARF = 3;
-        let tm = 0, gec = false;
+        let tm = 0, gec = false, son = null;   // son: en son aranan kelime (aynısını tekrar aratma)
         const nav = k => /^(Enter|Tab|Escape|ArrowUp|ArrowDown|ArrowLeft|ArrowRight|Shift|Control|Alt|Meta|Home|End|PageUp|PageDown|CapsLock)$/.test(k);
         function buKutu(el) {
             if (!el || !el.classList || !el.classList.contains('select2-search__field')) return false;
@@ -2012,31 +2012,109 @@
             const inst = window.jQuery && sel && window.jQuery(sel).data('select2');
             return !!(inst && inst.$dropdown && inst.$dropdown[0] && inst.$dropdown[0].contains(el));  // yedek yol
         }
+        const kelime = el => String(el.value || '').trim();
+        function araSimdi(el) {   // select2'ye "arama yap" bildirimini şimdi gönder (kısa kelimede gönderme; aynı kelimeyi tekrar gönderme)
+            const t = kelime(el);
+            if (t.length > 0 && t.length < MIN_HARF) return;
+            if (son === t) return;
+            son = t;
+            gec = true;
+            try { el.dispatchEvent(new Event('input', { bubbles: true })); } finally { gec = false; }
+        }
         function tut(e) {
             const el = e.target;
             if (gec || !buKutu(el)) return;
-            if (e.type === 'keyup' && nav(e.key)) return;                                                    // ok/Enter/Esc normal çalışsın
+            if (e.type === 'keyup' && nav(e.key)) return;                                                    // ok/Esc normal çalışsın
             e.stopImmediatePropagation();
             clearTimeout(tm);
-            tm = setTimeout(() => {
-                const n = String(el.value || '').trim().length;
-                if (n > 0 && n < MIN_HARF) return;   // 1-2 harf: arama yapma (listedeki hastaneler olduğu gibi kalır)
-                gec = true;
-                try { el.dispatchEvent(new Event('input', { bubbles: true })); } finally { gec = false; }
-            }, BEKLE);
+            if (kelime(el) === '') { araSimdi(el); return; }                                                 // hepsi silindi: beklemeden listeyi sıfırla
+            tm = setTimeout(() => araSimdi(el), BEKLE);
         }
-        // Ctrl+Enter: beklemeden hemen ara (normal Enter eskisi gibi seçim yapar)
+        // Enter: hastane SEÇMEZ; beklemeden hemen arar (Ctrl+Enter de aynı). Seçmek için listeden tıkla.
         window.addEventListener('keydown', e => {
-            if (e.key !== 'Enter' || !e.ctrlKey || e.shiftKey || e.altKey || !buKutu(e.target)) return;
+            if (e.key !== 'Enter' || !buKutu(e.target)) return;
             e.preventDefault(); e.stopImmediatePropagation();
             clearTimeout(tm);
-            const el = e.target, n = String(el.value || '').trim().length;
-            if (n > 0 && n < MIN_HARF) return;
-            gec = true;
-            try { el.dispatchEvent(new Event('input', { bubbles: true })); } finally { gec = false; }
+            araSimdi(e.target);
         }, true);
         window.addEventListener('input', tut, true);
         window.addEventListener('keyup', tut, true);
+        // Kutu her açıldığında aranan kelime sıfırlansın
+        const $ = () => window.jQuery;
+        function acilis() { son = null; clearTimeout(tm); bosOnbellek(); }
+        // Boş arama (kutu açılışı / hepsini silince) sonucunu ilk seferden sonra hatırla: tekrar 2,5 MB'lık istek gitmesin
+        function bosOnbellek() {
+            try {
+                const j = $(); const sel = j && j('#' + ID); const inst = sel && sel.length && sel.data('select2');
+                if (!inst || inst.__astraBosOnb || !inst.dataAdapter || typeof inst.dataAdapter.query !== 'function') return;
+                inst.__astraBosOnb = 1;
+                const orj = inst.dataAdapter.query.bind(inst.dataAdapter);
+                let bos = null;
+                inst.dataAdapter.query = function (params, cb) {
+                    const t = String((params && params.term) || '').trim();
+                    if (t) return orj(params, cb);                                  // gerçek arama: aynen orijinal
+                    if (bos) { cb(bos); return; }                                   // boş arama: hatırlanan liste
+                    return orj(params, function (v) { if (v && v.results && v.results.length > 1) bos = v; cb(v); });
+                };
+            } catch (e) { /* sessizce geç: eski davranış */ }
+        }
+        const j0 = () => { const j = $(); if (j && !j0.ok) { j0.ok = 1; j(document).on('select2:opening', '#' + ID, acilis); } };
+        j0();
+        document.addEventListener('mousedown', e => { if (e.target.closest && e.target.closest('.col-value-code')) { j0(); bosOnbellek(); } }, true);
+    })();
+
+    // ---- ÜRÜN ADI otomatik seç: ilk kutuda (#inputProductCode) seçilen ürün, "ÜRÜN ADI" kutusunda (4891) kendiliğinden seçilsin ----
+    (function urunAdiOto() {
+        const ID = 'selectPQValueCode_4891';
+        const norm = t => String(t || '').normalize('NFD').replace(/\p{M}/gu, '').replace(/ı/g, 'i').toUpperCase().replace(/[^A-Z0-9]+/g, ' ').trim();
+        function urunAdi() {
+            const i = document.getElementById('inputProductCode'); if (!i) return '';
+            const t = (i.getAttribute('title') || '').replace(/\s*-\s*\(\d+\)\s*$/, '');
+            return norm(t || i.value);
+        }
+        function urunKodu() {
+            const i = document.getElementById('inputProductCode'); if (!i) return '';
+            const m = (i.getAttribute('data-code') || '').match(/\d+/) || (i.getAttribute('title') || '').match(/\((\d+)\)\s*$/);
+            return m ? (m[1] || m[0]) : '';
+        }
+        function dene(sel) {
+            if (sel.__uaOto) return; sel.__uaOto = 1;
+            const j = window.jQuery; if (!j) return;
+            const $s = j(sel); let n = 0;
+            const bekle = setInterval(() => {
+                n++;
+                try {
+                    if (n > 40) { clearInterval(bekle); return; }                      // ~10 sn denedi, vazgeç
+                    if (!$s.data('select2')) return;                                   // select2 henüz hazır değil
+                    if (sel.value) { clearInterval(bekle); return; }                   // zaten seçili: dokunma
+                    const hedef = urunAdi(); if (!hedef) return;
+                    const kod = urunKodu();
+                    clearInterval(bekle);
+                    const inst = $s.data('select2');
+                    $s.select2('open');
+                    let m = 0;
+                    const ara = setInterval(() => {
+                        m++;
+                        try {
+                            const lis = [].slice.call(inst.$dropdown[0].querySelectorAll('.select2-results__option')).filter(li => li.hasAttribute('aria-selected'));
+                            if (!lis.length && m < 40) return;
+                            clearInterval(ara);
+                            const veri = li => { try { const U = j.fn.select2.amd.require('select2/utils'); const d = U.GetData ? U.GetData(li, 'data') : null; if (d) return d; } catch (e) {} return j(li).data('data') || {}; };
+                            const adaylar = lis.map(li => ({ li, ad: norm(li.textContent), id: String(veri(li).id == null ? '' : veri(li).id) }));
+                            const kodRe = kod ? new RegExp('(^|[^0-9])' + kod + '([^0-9]|$)') : null;
+                            let bul = (kod && adaylar.find(a => a.id === kod)) || (kodRe && adaylar.find(a => kodRe.test(a.li.textContent))) ||
+                                adaylar.find(a => a.ad === hedef) || adaylar.find(a => a.ad && (a.ad.indexOf(hedef) > -1 || hedef.indexOf(a.ad) > -1));
+                            if (bul) bul.li.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, cancelable: true, view: window }));
+                            else console.log('[Astra ÜRÜN ADI] eşleşme yok. Aranan:', hedef, kod, '| Liste:', adaylar.map(a => a.id + ' = ' + a.ad));
+                            $s.select2('close');
+                        } catch (e) { clearInterval(ara); try { $s.select2('close'); } catch (x) {} }
+                    }, 250);
+                } catch (e) { clearInterval(bekle); }
+            }, 250);
+        }
+        const tara = () => { const s = document.getElementById(ID); if (s) dene(s); };
+        new MutationObserver(tara).observe(document.documentElement, { childList: true, subtree: true });
+        tara();
     })();
 
     // ---- SBM OTO: kutunun en altında yanıp sönen düğme + Değer alanlarını otomatik doldur ----
