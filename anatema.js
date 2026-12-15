@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Astr
 // @namespace    astra-sade-tema
-// @version      6.2
+// @version      6.3
 // @description  Anadolu Sigorta Astra arayüzünü sadeleştirir, modern ve profesyonel bir görünüm verir
 // @match        https://astra.anadolusigorta.com.tr/*
 // @run-at       document-start
@@ -2189,12 +2189,15 @@
         if (document.getElementById('astra-ileri-css')) return;
         const st = document.createElement('style'); st.id = 'astra-ileri-css';
         st.textContent =
-            '#policyBenefitSubmitBtn,#mainInfoPolicySubmitBtn{background:#0d9488!important;border-color:#0f766e!important;color:#fff!important;font-weight:600!important;}' +
-            '#policyBenefitSubmitBtn:hover,#policyBenefitSubmitBtn:focus,#mainInfoPolicySubmitBtn:hover,#mainInfoPolicySubmitBtn:focus{background:#0f766e!important;color:#fff!important;}' +
+            '#policyBenefitSubmitBtn,#mainInfoPolicySubmitBtn,#policyBenefitTeminatSubmitBtn{background:#0d9488!important;border-color:#0f766e!important;color:#fff!important;font-weight:600!important;}' +
+            '#policyBenefitSubmitBtn:hover,#policyBenefitSubmitBtn:focus,#mainInfoPolicySubmitBtn:hover,#mainInfoPolicySubmitBtn:focus,#policyBenefitTeminatSubmitBtn:hover,#policyBenefitTeminatSubmitBtn:focus{background:#0f766e!important;color:#fff!important;}' +
             '#policyBenefitSubmitBtn::after{content:" HOCAM \\1F431";}' +
             '#mainInfoPolicySubmitBtn{font-size:0!important;}' +
             '#mainInfoPolicySubmitBtn>i{font-size:12px!important;}' +
-            '#mainInfoPolicySubmitBtn::after{content:" HADİ İLERİ GİT";font-size:12px;}';
+            '#mainInfoPolicySubmitBtn::after{content:" HADİ İLERİ GİT";font-size:12px;}' +
+            '#policyBenefitTeminatSubmitBtn{font-size:0!important;}' +
+            '#policyBenefitTeminatSubmitBtn>i{font-size:12px!important;}' +
+            '#policyBenefitTeminatSubmitBtn::after{content:" İLERLE ARTIKKKK";font-size:12px;}';
         (document.head || document.documentElement).appendChild(st);
     })();
 
