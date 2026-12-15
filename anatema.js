@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Astr
 // @namespace    astra-sade-tema
-// @version      8.1
+// @version      8.3
 // @description  Anadolu Sigorta Astra arayüzünü sadeleştirir, modern ve profesyonel bir görünüm verir
 // @match        https://astra.anadolusigorta.com.tr/*
 // @run-at       document-start
@@ -2291,13 +2291,13 @@
         if (document.getElementById('astra-ileri-css')) return;
         const st = document.createElement('style'); st.id = 'astra-ileri-css';
         st.textContent =
-            '#mainInfoPolicySubmitBtn,#policyBenefitTeminatSubmitBtn{position:relative!important;overflow:hidden!important;background:linear-gradient(180deg,#2dd4bf 0%,#0d9488 50%,#0f766e 100%)!important;border:1px solid #0b5f58!important;border-radius:999px!important;padding-left:16px!important;padding-right:18px!important;color:#fff!important;font-weight:800!important;letter-spacing:.7px!important;text-shadow:0 1px 1px rgba(0,0,0,.25)!important;box-shadow:inset 0 1px 0 rgba(255,255,255,.4),0 3px 10px rgba(13,148,136,.4)!important;transition:transform .12s,box-shadow .12s,filter .12s!important;}' +
-            '#mainInfoPolicySubmitBtn::before,#policyBenefitTeminatSubmitBtn::before{content:"";position:absolute;top:0;left:-70%;width:45%;height:100%;background:linear-gradient(100deg,transparent,rgba(255,255,255,.5),transparent);transform:skewX(-20deg);pointer-events:none;}' +
-            '#mainInfoPolicySubmitBtn:hover::before,#policyBenefitTeminatSubmitBtn:hover::before{left:130%;transition:left .55s ease;}' +
-            '#mainInfoPolicySubmitBtn>i,#policyBenefitTeminatSubmitBtn>i{transition:transform .15s;}' +
-            '#mainInfoPolicySubmitBtn:hover>i,#policyBenefitTeminatSubmitBtn:hover>i{transform:translateX(3px);}' +
-            '#mainInfoPolicySubmitBtn:hover,#mainInfoPolicySubmitBtn:focus,#policyBenefitTeminatSubmitBtn:hover,#policyBenefitTeminatSubmitBtn:focus{filter:brightness(1.07)!important;transform:translateY(-1px)!important;box-shadow:inset 0 1px 0 rgba(255,255,255,.4),0 6px 14px rgba(13,148,136,.5)!important;color:#fff!important;}' +
-            '#mainInfoPolicySubmitBtn:active,#policyBenefitTeminatSubmitBtn:active{transform:translateY(0)!important;}' +
+            '#mainInfoPolicySubmitBtn,#policyBenefitTeminatSubmitBtn,#policyBenefitSubmitBtn{position:relative!important;overflow:hidden!important;background:linear-gradient(180deg,#2dd4bf 0%,#0d9488 50%,#0f766e 100%)!important;border:1px solid #0b5f58!important;border-radius:999px!important;padding-left:16px!important;padding-right:18px!important;color:#fff!important;font-weight:800!important;letter-spacing:.7px!important;text-shadow:0 1px 1px rgba(0,0,0,.25)!important;box-shadow:inset 0 1px 0 rgba(255,255,255,.4),0 3px 10px rgba(13,148,136,.4)!important;transition:transform .12s,box-shadow .12s,filter .12s!important;}' +
+            '#mainInfoPolicySubmitBtn::before,#policyBenefitTeminatSubmitBtn::before,#policyBenefitSubmitBtn::before{content:"";position:absolute;top:0;left:-70%;width:45%;height:100%;background:linear-gradient(100deg,transparent,rgba(255,255,255,.5),transparent);transform:skewX(-20deg);pointer-events:none;}' +
+            '#mainInfoPolicySubmitBtn:hover::before,#policyBenefitTeminatSubmitBtn:hover::before,#policyBenefitSubmitBtn:hover::before{left:130%;transition:left .55s ease;}' +
+            '#mainInfoPolicySubmitBtn>i,#policyBenefitTeminatSubmitBtn>i,#policyBenefitSubmitBtn>i{transition:transform .15s;}' +
+            '#mainInfoPolicySubmitBtn:hover>i,#policyBenefitTeminatSubmitBtn:hover>i,#policyBenefitSubmitBtn:hover>i{transform:translateX(3px);}' +
+            '#mainInfoPolicySubmitBtn:hover,#mainInfoPolicySubmitBtn:focus,#policyBenefitTeminatSubmitBtn:hover,#policyBenefitSubmitBtn:hover,#policyBenefitTeminatSubmitBtn:focus,#policyBenefitSubmitBtn:focus{filter:brightness(1.07)!important;transform:translateY(-1px)!important;box-shadow:inset 0 1px 0 rgba(255,255,255,.4),0 6px 14px rgba(13,148,136,.5)!important;color:#fff!important;}' +
+            '#mainInfoPolicySubmitBtn:active,#policyBenefitTeminatSubmitBtn:active,#policyBenefitSubmitBtn:active{transform:translateY(0)!important;}' +
             '#mainInfoPolicySubmitBtn{font-size:0!important;}' +
             '#mainInfoPolicySubmitBtn>i{font-size:12px!important;}' +
             '#mainInfoPolicySubmitBtn::after{content:" HADİ İLERİ GİT";font-size:12px;}' +
@@ -2305,6 +2305,146 @@
             '#policyBenefitTeminatSubmitBtn>i{font-size:12px!important;}' +
             '#policyBenefitTeminatSubmitBtn::after{content:" İLERLE ARTIKKKK";font-size:12px;}';
         (document.head || document.documentElement).appendChild(st);
+    })();
+
+    // ---- GENEL BİLGİLER (soru-cevap) formu: hızlı doldurma tasarımı (yalnız bu Pro tema) ----
+    // Astra'nın kendi alanları aynen durur (yalnız görünüm değişir): 4 sütunlu kart düzeni, dolan alanda yeşil tik, ilerleme çubuğu,
+    // Evet/Hayır düğme görünümü ve "yapıştır → DOLDUR" kutusu (Tescil No / Tescil Tarihi / Diploma No / Mezuniyet Yılı).
+    (function hizliForm() {
+        if (document.getElementById('astra-hizli-css')) return;
+        const A = s => String(s || '').replace(/[İIı]/g, 'i').toLowerCase().replace(/ç/g, 'c').replace(/ğ/g, 'g').replace(/ö/g, 'o').replace(/ş/g, 's').replace(/ü/g, 'u');
+        const fold = s => A(s).replace(/[^a-z0-9]+/g, ' ').trim();
+        const T = '#productQuestionsTable';
+        const st = document.createElement('style'); st.id = 'astra-hizli-css';
+        st.textContent = [
+            T + '{width:100%!important;margin:0!important;}',
+            T + ' thead{display:none!important;}',
+            T + ' tbody{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px 16px;align-items:start;}',
+            T + ' tr.question-row{display:flex;flex-direction:column;gap:5px;min-width:0;border:0!important;background:none!important;}',
+            T + ' tr.question-row.ap-baslik{grid-column:1/-1;}',
+            T + ' tr.question-row.ap-genis{grid-column:span 2;}',
+            T + ' tr.question-row>td{display:block;width:auto!important;padding:0!important;border:0!important;text-align:left!important;min-width:0;}',
+            T + ' tr.question-row>td[colspan]{width:auto!important;}',
+            /* etiket: küçük, gri, solda; sağda yeşil tik */
+            T + ' td.col-question-name:not(.product-question-title){display:flex;align-items:center;gap:6px;font-size:11px!important;font-weight:700!important;letter-spacing:.4px;color:#64748b!important;text-transform:uppercase;min-height:30px;line-height:1.15;align-items:flex-end!important;text-align:left!important;}',
+            T + ' td.col-question-name .required-field{color:#dc2626;font-style:normal;}',
+            T + ' td.col-question-name>div[style*="absolute"]{position:static!important;transform:none!important;order:3;margin-left:auto;align-self:center;}',
+            T + ' tr.question-row.ap-ok>td.col-question-name:not(.product-question-title)::after{content:"\\2714";color:#16a34a;font-size:12px;order:2;margin-left:auto;}',
+            T + ' tr.question-row.ap-ok>td.col-question-name>div[style*="absolute"]{margin-left:6px;}',
+            /* kutular */
+            T + ' .form-control,' + T + ' .select2-container--default .select2-selection--single{height:40px!important;border:1.5px solid #cbd5e1!important;border-radius:10px!important;box-shadow:none!important;font-size:14px!important;}',
+            T + ' .select2-container{width:100%!important;}',
+            T + ' textarea.form-control{height:auto!important;min-height:64px;padding:8px 12px;}',
+            T + ' .select2-container--default .select2-selection--single .select2-selection__rendered{line-height:37px!important;padding-left:12px!important;}',
+            T + ' .select2-container--default .select2-selection--single .select2-selection__arrow{height:38px!important;}',
+            T + ' .form-control:focus,' + T + ' .select2-container--open .select2-selection--single,' + T + ' .select2-container--focus .select2-selection--single{border-color:#0d9488!important;box-shadow:0 0 0 3px rgba(13,148,136,.18)!important;}',
+            T + ' tr.ap-ok .form-control:not([disabled]),' + T + ' tr.ap-ok .select2-selection--single{border-color:#86efac!important;background-color:#f7fef9!important;}',
+            T + ' .form-control[disabled],' + T + ' .select2-container--disabled .select2-selection--single{background:#f1f5f9!important;border-style:dashed!important;}',
+            /* Evet / Hayır -> düğme */
+            T + ' td:has(input[type=radio]){display:flex;gap:6px;}',
+            T + ' td label:has(input[type=radio]){flex:1;display:flex;align-items:center;justify-content:center;gap:6px;height:40px;margin:0!important;padding:0 10px;border:1.5px solid #cbd5e1;border-radius:10px;background:#fff;color:#475569;font-weight:700;cursor:pointer;transition:background .12s,border-color .12s;}',
+            T + ' td label:has(input[type=radio]:checked){background:#0d9488;border-color:#0d9488;color:#fff;}',
+            T + ' td label:has(input[type=radio]:checked) *{color:#fff!important;}',
+            /* üst panel */
+            '#ap-panel{margin:0 0 16px;}',
+            '#ap-panel .ap-yap{display:flex;align-items:center;gap:14px;border:2px dashed #5eead4;background:#f0fdfa;border-radius:14px;padding:10px 16px;}',
+            '#ap-panel .ap-ic{font-size:24px;}',
+            '#ap-panel .ap-tx{flex:1;min-width:0;}',
+            '#ap-panel .ap-tx b{display:block;color:#0f766e;font-size:13px;margin-bottom:5px;}',
+            '#ap-panel textarea{width:100%;height:34px;resize:none;border:1.5px solid #99f6e4;border-radius:8px;padding:6px 10px;font-size:12.5px;background:#fff;}',
+            '#ap-panel textarea:focus{outline:none;border-color:#0d9488;}',
+            '#ap-doldur{border:1px solid #0b5f58;background:linear-gradient(180deg,#2dd4bf,#0d9488 55%,#0f766e);color:#fff;font-weight:800;font-size:13px;padding:10px 20px;border-radius:999px;box-shadow:0 3px 10px rgba(13,148,136,.4),inset 0 1px 0 rgba(255,255,255,.4);cursor:pointer;white-space:nowrap;}',
+            '#ap-doldur:hover{filter:brightness(1.07);}',
+            '#ap-panel .ap-pt{display:flex;justify-content:space-between;font-size:11.5px;font-weight:600;color:#64748b;margin:12px 0 5px;}',
+            '#ap-panel .ap-bar{height:6px;border-radius:6px;background:#e2e8f0;overflow:hidden;}',
+            '#ap-panel .ap-bar>div{height:100%;width:0;background:linear-gradient(90deg,#2dd4bf,#0d9488);transition:width .25s;}'
+        ].join('\n');
+        (document.head || document.documentElement).appendChild(st);
+
+        const WIDE = ['urun adi', 'uzmanlik alani', 'calistigi kurum', 'isyeri adresi'];
+        const tablo = () => document.getElementById('productQuestionsTable');
+        const satirlar = () => { const t = tablo(); return t ? [].slice.call(t.querySelectorAll('tbody > tr.question-row')) : []; };
+        function etiket(tr) {
+            const td = tr.querySelector('td.col-question-name'); if (!td) return '';
+            let s = ''; [].forEach.call(td.childNodes, n => { if (n.nodeType === 3) s += n.nodeValue; });
+            return fold(s);
+        }
+        function etiketle() {
+            satirlar().forEach(tr => {
+                if (tr.__ap) return; tr.__ap = 1;
+                if (tr.querySelector('.product-question-title')) { tr.classList.add('ap-baslik'); return; }
+                const k = etiket(tr); tr.setAttribute('data-ap', k);
+                if (WIDE.indexOf(k) > -1) tr.classList.add('ap-genis');
+            });
+        }
+        function dolu(tr) {
+            const rd = tr.querySelectorAll('input[type=radio]');
+            if (rd.length) return [].some.call(rd, r => r.checked);
+            const s = tr.querySelector('select');
+            if (s) return !!(s.value && String(s.value).trim() && s.value !== '-1');
+            const i = tr.querySelector('textarea, input:not([type=hidden]):not([type=checkbox]):not(.select2-search__field)');
+            return !!(i && /[0-9A-Za-zÇĞİÖŞÜçğıöşü]/.test(i.value || ''));
+        }
+        function panelYap() {
+            const t = tablo(); if (!t) return false;
+            const kutu = t.closest('.box-body'); if (!kutu) return false;
+            const var_ = document.getElementById('ap-panel');
+            if (var_ && kutu.contains(var_)) return true;
+            if (var_) var_.remove();
+            const p = document.createElement('div'); p.id = 'ap-panel';
+            p.innerHTML = '<div class="ap-yap"><div class="ap-ic">📋</div><div class="ap-tx"><b>Doktor bilgisini yapıştır, alanlar kendiliğinden dolsun</b><textarea id="ap-yapistir" placeholder="Metni buraya yapıştır (Ctrl+V)"></textarea></div><button type="button" id="ap-doldur">⚡ DOLDUR</button></div><div class="ap-pt"><span>Doldurulan alan</span><span class="ap-say"></span></div><div class="ap-bar"><div></div></div>';
+            kutu.insertBefore(p, kutu.firstChild);
+            const ta = p.querySelector('#ap-yapistir'), bt = p.querySelector('#ap-doldur');
+            ta.addEventListener('paste', () => setTimeout(() => bt.click(), 60));
+            bt.addEventListener('click', e => { e.preventDefault(); const n = doldur(ta.value); const eski = '⚡ DOLDUR'; bt.textContent = n ? '✔ ' + n + ' alan' : '✖ bulunamadı'; setTimeout(() => { bt.textContent = eski; }, 1500); guncelle(); });
+            return true;
+        }
+        function ayikla(metin) {
+            const m = A(metin), o = {}; let r;
+            r = /tescil\s*no\s*[:\-]?\s*(\d{2,})/.exec(m); if (r) o['tescil no'] = r[1];
+            r = /tescil\s*tarih[a-z]*\s*[:\-]?\s*(\d{1,2})[.\/\-](\d{1,2})[.\/\-](\d{4})/.exec(m); if (r) o['tescil tarihi'] = ('0' + r[1]).slice(-2) + '/' + ('0' + r[2]).slice(-2) + '/' + r[3];
+            r = /diploma\s*(?:no|numaras[a-z]*)\s*[:\-]?\s*([a-z0-9\-\/]+)/.exec(m); if (r) o['diploma no'] = r[1].toUpperCase();
+            r = /mezuniyet[^\n\d]*(?:\d{1,2}[.\/\-]\d{1,2}[.\/\-])?(\d{4})/.exec(m); if (r) o['mezuniyet yili'] = r[1];
+            return o;
+        }
+        function yaz(tr, v) {
+            const i = tr.querySelector('input:not([type=hidden]):not([type=radio]):not([type=checkbox]):not(.select2-search__field)');
+            if (!i || i.disabled) return false;
+            try { i.focus(); } catch (e) {}
+            Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(i, v);
+            ['input', 'keyup', 'change'].forEach(n => i.dispatchEvent(new Event(n, { bubbles: true })));
+            try { if (window.jQuery) window.jQuery(i).trigger('change').trigger('blur'); } catch (e) {}
+            try { i.blur(); } catch (e) {}
+            return true;
+        }
+        function doldur(metin) {
+            const o = ayikla(metin); let n = 0;
+            satirlar().forEach(tr => { const k = tr.getAttribute('data-ap'); if (k && o[k] != null && yaz(tr, o[k])) n++; });
+            return n;
+        }
+        let zaman = 0;
+        function guncelle() {
+            clearTimeout(zaman);
+            zaman = setTimeout(() => {
+                if (!tablo()) return;
+                etiketle(); if (!panelYap()) return;
+                let top = 0, ok = 0;
+                satirlar().forEach(tr => {
+                    if (tr.classList.contains('ap-baslik') || tr.offsetParent === null) return;
+                    if (tr.getAttribute('data-ap') === 'sbm otorizasyon kodu') return;
+                    top++; const d = dolu(tr); if (d) ok++;
+                    if (tr.classList.contains('ap-ok') !== d) tr.classList.toggle('ap-ok', d);
+                });
+                const p = document.getElementById('ap-panel'); if (!p) return;
+                const bar = p.querySelector('.ap-bar>div'), sy = p.querySelector('.ap-say');
+                const w = (top ? Math.round(ok * 100 / top) : 0) + '%', tx = ok + ' / ' + top;
+                if (bar.style.width !== w) bar.style.width = w;
+                if (sy.textContent !== tx) sy.textContent = tx;
+            }, 120);
+        }
+        ['change', 'input', 'click'].forEach(n => document.addEventListener(n, guncelle, true));
+        new MutationObserver(guncelle).observe(document.documentElement, { childList: true, subtree: true });
+        guncelle();
     })();
 
     // ---- Astra'nın ana sayfaya eklediği "Son İşlem Yapılan Poliçeler / Teklifler" kutuları ----
