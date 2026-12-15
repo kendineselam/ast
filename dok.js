@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         WhatsApp Özetle (Doktor Bilgi Okuyucu köprüsü)
 // @namespace    http://tampermonkey.net/
-// @version      5.1
+// @version      5.2
 // @description  WhatsApp Web: PDF / resim mesajına sağ tık > "Özetle". Doktor Bilgi Okuyucu gömülü; arka planda otomatik açılır, özet WhatsApp'ın içinde çıkar.
 // @author       Yasinjo Remix
 // @match        https://web.whatsapp.com/*
@@ -382,6 +382,141 @@
         return { person: person, edu: edu };
     }
 
+    // ---- e-Devlet "Doktor Bilgi Bankası" sayfası (iki sütunlu "Kişisel Bilgileriniz" + "Eğitim Bilgileriniz" tablosu) ----
+    // Genel okuyucu bu düzende Ad ile "Doğum Tarihi"ni birleştirip eğitim tablosunu hiç çıkaramıyordu. Burada kelime konumlarından okunur.
+    // Yalnız bu başlıklar varsa ve sonuç sağlam çıkarsa devreye girer; olmazsa eski okuma aynen kalır.
+    const dbbF = s => String(s || '').normalize('NFD').replace(/\p{M}/gu, '').replace(/ı/g, 'i').toUpperCase().replace(/[^A-Z0-9 ]+/g, ' ').replace(/\s+/g, ' ').trim();
+    function isDbbLayout(text) { const f = dbbF(text); return f.indexOf('KISISEL BILGILERINIZ') >= 0 && f.indexOf('EGITIM BILGILERINIZ') >= 0; }
+    function dbbFromWords(E, doc, ws) {
+        // tablo çizgilerinden doğan OCR kirini at: harf/rakam içermeyen ya da güveni çok düşük kısa parçalar
+        ws = ws.filter(w => w && w.t && /[A-Za-zÇĞİÖŞÜçğıöşü0-9]/.test(w.t) && !(w.c != null && w.c < 40 && !/\d{2}/.test(w.t)));
+        if (ws.length < 20) return null;
+        const hs = ws.map(w => w.y1 - w.y0).sort((a, b) => a - b), H = hs[Math.floor(hs.length / 2)] || 12;
+        const tol = H * 0.5;
+        const rowsOf = list => {
+            const s = list.slice().sort((a, b) => a.yc - b.yc || a.x0 - b.x0), rows = [];
+            s.forEach(w => { const r = rows[rows.length - 1]; if (r && Math.abs(w.yc - r.yc) <= tol) { r.w.push(w); r.yc = (r.yc * (r.w.length - 1) + w.yc) / r.w.length; } else rows.push({ yc: w.yc, w: [w] }); });
+            rows.forEach(r => r.w.sort((a, b) => a.x0 - b.x0));
+            return rows;
+        };
+        const rows = rowsOf(ws);
+        const rowF = r => dbbF(r.w.map(w => w.t).join(' '));
+        const rk = rows.find(r => rowF(r).indexOf('KISISEL BILGILERINIZ') === 0);
+        const re = rows.find(r => rowF(r).indexOf('EGITIM BILGILERINIZ') === 0);
+        if (!rk || !re || re.yc <= rk.yc) return null;
+        // ---- kişisel bilgiler ----
+        const person = {};
+        const put = (k, v, kind) => {
+            v = String(v || '').trim(); if (!v || v === '-') return;
+            let ok = true, why = '';
+            if (kind === 'date') { const r = E.PARSERS.date(v); v = r.v; ok = r.ok; why = r.why; }
+            else { v = trUp(v.replace(/[^A-Za-zÇĞİÖŞÜçğıöşüÂâÎîÛû \-'.]/g, ' ')); }
+            if (!v) return;
+            (person[k] = person[k] || []).push(tescilCand(doc, v, ok, why));
+        };
+        const RIGHT = { DOGUM: 1, CINSIYETI: 1, CINSIYET: 1, DURUMU: 1, DURUM: 1 };
+        rows.filter(r => r.yc > rk.yc + tol && r.yc < re.yc - tol).forEach(r => {
+            const w = r.w; let ri = -1;
+            for (let i = 1; i < w.length; i++) { if (RIGHT[dbbF(w[i].t)]) { ri = i; break; } }
+            const left = ri < 0 ? w : w.slice(0, ri), right = ri < 0 ? [] : w.slice(ri);
+            const f0 = left.length ? dbbF(left[0].t) : '', f1 = left.length > 1 ? dbbF(left[1].t) : '';
+            let key = null, skip = 1;
+            if (f0 === 'ADI') key = 'ad'; else if (f0 === 'SOYADI') key = 'soyad'; else if (f0 === 'BABA' && f1 === 'ADI') { key = 'baba'; skip = 2; } else if (f0 === 'ANNE' && f1 === 'ADI') { key = 'anne'; skip = 2; }
+            if (key) put(key, left.slice(skip).map(x => x.t).join(' '));
+            if (right.length) {
+                const g0 = dbbF(right[0].t), g1 = right.length > 1 ? dbbF(right[1].t) : '';
+                if (g0 === 'DOGUM' && g1 === 'TARIHI') put('dogumTarihi', right.slice(2).map(x => x.t).join(' '), 'date');
+                else if (g0 === 'DOGUM' && g1 === 'YERI') put('dogumYeri', right.slice(2).map(x => x.t).join(' '));
+            }
+        });
+        if (!person.ad || !person.soyad) return null;
+        // ---- eğitim tablosu ----
+        const zone = ws.filter(w => w.yc > re.yc + tol);
+        const first = fn => zone.filter(w => fn(dbbF(w.t))).sort((a, b) => a.x0 - b.x0);
+        const col = [], defY = [];
+        const one = (i, list, n) => { if (list.length > n) { col[i] = list[n].x0; defY[i] = list[n].yc; } };
+        const tes = first(f => f === 'TESCIL'), ipt = first(f => f === 'IPTAL');
+        one(0, first(f => f === 'EGITIM'), 0); one(1, first(f => f === 'UNIVERSITE'), 0); one(2, first(f => f === 'FAKULTE'), 0);
+        one(3, first(f => f === 'MEZUNIYET'), 0); one(4, first(f => f === 'DIPLOMA'), 0); one(5, tes, 0); one(6, tes, 1);
+        one(7, first(f => f === 'BRANS'), 0); one(8, ipt, 0); one(9, ipt, 1);
+        for (let i = 0; i < 8; i++) if (col[i] == null) return null;
+        for (let i = 1; i < 8; i++) if (col[i] <= col[i - 1]) return null;
+        let hdrBottom = Math.max.apply(null, defY.filter(y => y != null));
+        zone.forEach(w => {   // başlığın ikinci satırı (Tarihi / Numarası / Sebebi)
+            const f = dbbF(w.t); if (f !== 'TARIHI' && f !== 'NUMARASI' && f !== 'SEBEBI') return;
+            for (let i = 0; i < col.length; i++) if (col[i] != null && Math.abs(w.x0 - col[i]) <= tol * 1.5 && w.yc > defY[i] && w.yc < defY[i] + H * 2.6) hdrBottom = Math.max(hdrBottom, w.yc);
+        });
+        // tablo gövdesi: başlığın altı, ilk büyük boşluğa (altbilgi) kadar
+        const body0 = zone.filter(w => w.yc > hdrBottom + tol).sort((a, b) => a.yc - b.yc);
+        const body = []; let prevY = null;
+        for (const w of body0) { if (prevY != null && w.yc - prevY > H * 4) break; body.push(w); prevY = w.yc; }
+        if (!body.length) return null;
+        const colOf = w => { let c = 0; for (let i = 0; i < col.length; i++) { if (col[i] != null && w.x0 >= col[i] - tol) c = i; } return c; };
+        // satır dayanakları: tarih/numara sütunları (3-6) tek satırlıdır
+        const anch = rowsOf(body.filter(w => { const c = colOf(w); return c >= 3 && c <= 6; })).map(r => r.yc);
+        if (!anch.length) return null;
+        const bands = anch.map(() => []);
+        const nearest = (arr, y) => { let b = 0, d = 1e9; arr.forEach((v, i) => { const dd = Math.abs(y - v); if (dd < d) { d = dd; b = i; } }); return b; };
+        // Hücreler dikeyde ortalı: çok satırlı hücrelerin satırlarını, her grubun ortası kendi dayanağına en yakın olacak biçimde böl
+        const TXT = { 0: 1, 1: 1, 2: 1, 7: 1, 8: 1, 9: 1 };
+        const lns = rowsOf(body.filter(w => TXT[colOf(w)])).map(r => r.yc), n = anch.length, m = lns.length;
+        let grp = null;
+        if (n > 1 && m >= n) {
+            const INF = 1e12, dp = [], bk = [];
+            for (let a = 0; a <= n; a++) { dp.push(new Array(m + 1).fill(INF)); bk.push(new Array(m + 1).fill(0)); }
+            dp[0][0] = 0;
+            for (let a = 1; a <= n; a++) for (let j = a; j <= m; j++) for (let i = a - 1; i < j; i++) {
+                if (dp[a - 1][i] >= INF) continue;
+                const c = dp[a - 1][i] + Math.abs((lns[i] + lns[j - 1]) / 2 - anch[a - 1]);
+                if (c < dp[a][j]) { dp[a][j] = c; bk[a][j] = i; }
+            }
+            if (dp[n][m] < INF) { grp = new Array(m); let j = m; for (let a = n; a >= 1; a--) { const i = bk[a][j]; for (let k = i; k < j; k++) grp[k] = a - 1; j = i; } }
+        }
+        body.forEach(w => {
+            const c = colOf(w);
+            if (TXT[c] && grp) bands[grp[nearest(lns, w.yc)]].push(w);
+            else bands[nearest(anch, w.yc)].push(w);
+        });
+        const edus = [];
+        bands.forEach(bw => {
+            const cell = ci => {
+                const lines = rowsOf(bw.filter(w => colOf(w) === ci)).map(r => r.w.map(x => x.t).join(' '));
+                const v = lines.join(' ').replace(/\s+/g, ' ').trim(); return v === '-' ? '' : v;
+            };
+            const e = {};
+            const add = (k, v, ok, why) => { if (v) e[k] = [tescilCand(doc, v, ok, why)]; };
+            const eg = cell(0);
+            const egf = dbbF(eg), ym = /^Y\S*\s*OGR\S*\s*(\d)\s*YIL/.exec(egf.replace(/\./g, ' ').replace(/\s+/g, ' '));
+            if (ym) add('egitimAdi', 'Yük.Öğr.(' + ym[1] + ' YIL)', true);
+            else if (/DIS HEK\w*\s+UZMAN/.test(egf)) add('egitimAdi', 'DİŞ HEKİMLİĞİNDE UZMANLIK', true);
+            else if (/YANDAL/.test(egf)) add('egitimAdi', 'YANDAL UZMANLIK', true);
+            else if (/UZMAN/.test(egf)) add('egitimAdi', 'TIPTA UZMANLIK', true);
+            else if (eg) add('egitimAdi', eg, true);
+            const fixU = s => trUp(s).replace(/(ÜNİVERSİTE)\s+(Sİ)\b/g, '$1$2');
+            add('universite', fixU(cell(1)), true); add('fakulte', fixU(cell(2)), true);
+            const mz = cell(3); if (mz) { const r = E.PARSERS.date(mz); add('mezuniyetTarihi', r.v, r.ok, r.why); }
+            const dn = cell(4).replace(/\s+/g, ''); if (dn) { const r = E.PARSERS.num(dn); add('diplomaNo', r.v, r.ok, r.why); }
+            const tt = cell(5); if (tt) { const r = E.PARSERS.date(tt); add('tescilTarihi', r.v, r.ok, r.why); }
+            const tn = cell(6).replace(/\s+/g, ''); if (tn) { const r = E.PARSERS.num(tn); add('tescilNo', r.v, r.ok, r.why); }
+            add('brans', trUp(cell(7)), true);
+            if (Object.keys(e).length >= 3 && (e.mezuniyetTarihi || e.tescilTarihi || e.diplomaNo || e.tescilNo)) edus.push(e);
+        });
+        if (!edus.length) return null;
+        return { person: person, edus: edus };
+    }
+    function dbbWordsFromLines(wl) { const a = []; (wl || []).forEach(l => (l.words || []).forEach(w => a.push({ t: w.text, c: w.conf, x0: w.x0, x1: w.x1, y0: w.y0, y1: w.y1, yc: (w.y0 + w.y1) / 2 }))); return a; }
+    function dbbApply(E, doc, text, wl, res) {   // res = {person, edus, tasks}: sağlam okunursa yerine geçer
+        try {
+            if (!isDbbLayout(text)) return false;
+            const T = dbbFromWords(E, doc, dbbWordsFromLines(wl));
+            if (!T) return false;
+            Object.keys(res.person || {}).forEach(k => { delete res.person[k]; });
+            E.mergeCands(res.person, T.person);
+            res.edus.length = 0; T.edus.forEach(x => res.edus.push(x));
+            if (res.tasks) res.tasks.length = 0;
+            return true;
+        } catch (e) { return false; }
+    }
     async function readPdf(E, f, doc, onStatus) {
         if (typeof pdfjsLib === 'undefined') throw new Error('PDF kütüphanesi yüklenemedi');
         try { pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js'; } catch (e) {}
@@ -438,6 +573,7 @@
                     E.mergeCands(res.person, T.person); res.edus.length = 0; if (T.edu) res.edus.push(T.edu);   // bu belgede diploma no/not yok: genel okumanın uydurduğu kayıtları at
                 }
             } catch (e) {}
+            dbbApply(E, doc, r.data.text || '', wordsFromData(r.data), res);   // e-Devlet Doktor Bilgi Bankası sayfası
             E.mergeCands(merged.person, res.person); merged.edus.push(...res.edus);
             raw += (r.data.text || '') + '\n';
         }
@@ -460,6 +596,7 @@
                 E.mergeCands(res.person, T.person); res.edus.length = 0; if (T.edu) res.edus.push(T.edu);   // bu belgede diploma no/not yok: genel okumanın uydurduğu kayıtları at
             }
         } catch (e) {}
+        dbbApply(E, doc, r.data.text || '', wordsFromData(r.data), res);   // e-Devlet Doktor Bilgi Bankası sayfası
         doc.label = 'Görsel ' + doc.id;
         finishDoc(E, doc, res, r.data.text || '');
     }
