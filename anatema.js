@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Astr
 // @namespace    astra-sade-tema
-// @version      4.6
+// @version      4.7
 // @description  Anadolu Sigorta Astra arayüzünü sadeleştirir, modern ve profesyonel bir görünüm verir
 // @match        https://astra.anadolusigorta.com.tr/*
 // @run-at       document-start
@@ -2063,15 +2063,20 @@
     }
 
 
-    // ---- İLERİ düğmesi (#policyBenefitSubmitBtn, #mainInfoPolicySubmitBtn): "İLERİ HOCAM 🐱" + farklı renk ----
-    // Yalnız görünüm (CSS): düğmenin metni/onclick'i aynı kalır, böylece "İleri"yi metinden bulan kodlar (SBM OTO, diğer eklentiler) bozulmaz.
+    // ---- İLERİ düğmeleri: sade renk + yazı ----
+    //  #mainInfoPolicySubmitBtn (ana bilgiler)  -> "HADİ İLERİ GİT"
+    //  #policyBenefitSubmitBtn  (soru-cevap)    -> "İLERİ HOCAM 🐱"
+    // Yalnız görünüm (CSS): düğmenin gerçek metni ("İLERİ") ve onclick'i aynı kalır; "İleri"yi metinden bulan kodlar (SBM OTO, diğer eklentiler) bozulmaz.
     (function ileriHocamCss() {
         if (document.getElementById('astra-ileri-css')) return;
         const st = document.createElement('style'); st.id = 'astra-ileri-css';
         st.textContent =
-            '#policyBenefitSubmitBtn,#mainInfoPolicySubmitBtn{background:linear-gradient(135deg,#7c3aed,#db2777)!important;border-color:#7c3aed!important;color:#fff!important;font-weight:700!important;letter-spacing:.3px;box-shadow:0 2px 8px rgba(124,58,237,.45);}' +
-            '#policyBenefitSubmitBtn::after,#mainInfoPolicySubmitBtn::after{content:" HOCAM \\1F431";}' +
-            '#policyBenefitSubmitBtn:hover,#policyBenefitSubmitBtn:focus,#mainInfoPolicySubmitBtn:hover,#mainInfoPolicySubmitBtn:focus{filter:brightness(1.12);color:#fff!important;}';
+            '#policyBenefitSubmitBtn,#mainInfoPolicySubmitBtn{background:#0d9488!important;border-color:#0f766e!important;color:#fff!important;font-weight:600!important;}' +
+            '#policyBenefitSubmitBtn:hover,#policyBenefitSubmitBtn:focus,#mainInfoPolicySubmitBtn:hover,#mainInfoPolicySubmitBtn:focus{background:#0f766e!important;color:#fff!important;}' +
+            '#policyBenefitSubmitBtn::after{content:" HOCAM \\1F431";}' +
+            '#mainInfoPolicySubmitBtn{font-size:0!important;}' +
+            '#mainInfoPolicySubmitBtn>i{font-size:12px!important;}' +
+            '#mainInfoPolicySubmitBtn::after{content:" HADİ İLERİ GİT";font-size:12px;}';
         (document.head || document.documentElement).appendChild(st);
     })();
 
