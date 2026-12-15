@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Astr
 // @namespace    astra-sade-tema
-// @version      6.8
+// @version      7.0
 // @description  Anadolu Sigorta Astra arayüzünü sadeleştirir, modern ve profesyonel bir görünüm verir
 // @match        https://astra.anadolusigorta.com.tr/*
 // @run-at       document-start
@@ -2154,10 +2154,10 @@
             const tr = sel.closest('tr'); const td = tr && tr.querySelector('.col-question-name'); if (!td) return;   // soldaki etiket hücresi (ÜRÜN ADI *)
             if (getComputedStyle(td).position === 'static') td.style.position = 'relative';
             // yerleşimi bozmasın diye hücrenin içinde mutlak konum: sol kenar, dikey ortada
-            const kutu = document.createElement('div'); kutu.style.cssText = 'position:absolute;left:5px;top:50%;transform:translateY(-50%);display:flex;flex-direction:column;gap:2px;';
-            const yap = (ad, kod) => {
+            const kutu = document.createElement('div'); kutu.style.cssText = 'position:absolute;left:5px;top:50%;transform:translateY(-50%);display:flex;flex-direction:row;gap:3px;';
+            const yap = (ad, kod, renk, koyu) => {
                 const b = document.createElement('button'); b.type = 'button'; b.textContent = ad; b.title = 'ÜRÜN ADI: ' + kod;
-                b.style.cssText = 'background:#0d9488;border:1px solid #0f766e;color:#fff;font-weight:600;font-size:10px;line-height:1.2;padding:1px 6px;border-radius:3px;cursor:pointer;min-width:46px;';
+                b.style.cssText = 'background:' + renk + ';border:1px solid ' + koyu + ';color:#fff;font-weight:600;font-size:10px;line-height:1.2;padding:2px 4px;border-radius:3px;cursor:pointer;white-space:nowrap;';
                 b.onclick = e => {
                     e.preventDefault(); e.stopPropagation();
                     const u = document.getElementById(ID); if (!u) return;
@@ -2166,10 +2166,11 @@
                 };
                 return b;
             };
-            kutu.appendChild(yap('TIBBİ', '439')); kutu.appendChild(yap('HEKİM', '429'));
+            kutu.appendChild(yap('TIBBİ', '439', '#2563eb', '#1d4ed8')); kutu.appendChild(yap('HEKİM', '429', '#ea580c', '#c2410c'));
             td.appendChild(kutu);
         }
-        const tara = () => { const s = document.getElementById(ID); if (s) { dene(s); urunDugme(s); } };
+        try { localStorage.removeItem(ANAHTAR); } catch (e) {}   // eski hafızayı sil: ÜRÜN ADI artık kendiliğinden seçilmez, sadece TIBBİ/HEKİM düğmesiyle
+        const tara = () => { const s = document.getElementById(ID); if (s) urunDugme(s); };
         new MutationObserver(tara).observe(document.documentElement, { childList: true, subtree: true });
         tara();
     })();
