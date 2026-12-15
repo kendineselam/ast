@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Astr
 // @namespace    astra-sade-tema
-// @version      9.3
+// @version      9.4
 // @description  Anadolu Sigorta Astra arayüzünü sadeleştirir, modern ve profesyonel bir görünüm verir
 // @match        https://astra.anadolusigorta.com.tr/*
 // @match        https://asenta.anadolusigorta.com.tr/*
@@ -16,7 +16,18 @@ if (/^asenta\./i.test(location.hostname)) {
   if (window.__asentaAra) return;
   window.__asentaAra = 1;
 
-  const LIST_RE = /\/pas\/getPasSent/i;
+  const LIST_RE = /\/pas\/(getPasSent|getWaitingApprove|getWaitingReply)/i;
+  // her liste sayfası: menüdeki adres (islem=) + isim + API adı
+  const KAYNAK = [
+    { slug: 'yanitinizi-bekleyenler', ad: 'Yanıtınızı Bekleyenler', ep: 'getWaitingReply' },
+    { slug: 'onayinizi-bekleyenler', ad: 'Onayınızı Bekleyenler', ep: 'getWaitingApprove' },
+    { slug: 'gonderdikleriniz', ad: 'Gönderdikleriniz', ep: 'getPasSent' }
+  ];
+  const slugEp = ep => { const k = KAYNAK.find(x => x.ep.toLowerCase() === ep.toLowerCase()); return k ? k.slug : null; };
+  const lk = {};          // 'slug|listType' -> Set(flowNo)
+  const lkBekle = new Set();
+  const simdiki = () => { try { return new URLSearchParams(location.search).get('islem') || ''; } catch (e) { return ''; } };
+  const kaynaklar = no => KAYNAK.filter(k => Object.keys(lk).some(key => key.indexOf(k.slug + '|') === 0 && lk[key].has(no)));
   const DET_RE = /\/pas\/pasShowDetail/i;
   const API_RE = /asenta-api\.anadolusigorta\.com\.tr/i;
   const NO_RE = /AB[0-9A-F]{14}/i;
@@ -62,9 +73,12 @@ if (/^asenta\./i.test(location.hostname)) {
       if (API_RE.test(u.href)) apiBase = u.origin;
       const j = JSON.parse(text);
       if (LIST_RE.test(u.pathname)) {
+        const sl = slugEp(LIST_RE.exec(u.pathname)[1]);
+        const kume = new Set();
         (Array.isArray(j.data) ? j.data : []).forEach(it => {
-          if (it && it.flowNo) { lists.set(it.flowNo, it); hayYap(it.flowNo); }
+          if (it && it.flowNo) { lists.set(it.flowNo, it); kume.add(it.flowNo); hayYap(it.flowNo); }
         });
+        if (sl) lk[sl + '|' + (u.searchParams.get('listType') || 'agency')] = kume;
       } else if (DET_RE.test(u.pathname)) {
         const id = u.searchParams.get('flowId');
         if (id && j.data) { dets.set(id, j.data); hayYap(id); }
@@ -136,11 +150,35 @@ if (/^asenta\./i.test(location.hostname)) {
     return oSend.apply(this, arguments);
   };
 
+  // üç listeyi (yanıt bekleyen / onay bekleyen / gönderilen) sayfa hangisinde olursa olsun arka planda çek
+  async function listeCek() {
+    if (!ofetch || !hdr.Authorization || !apiBase) return;
+    const isler = [];
+    KAYNAK.forEach(k => ['agency', 'user'].forEach(lt => {
+      const key = k.slug + '|' + lt;
+      if (!lk[key] && !lkBekle.has(key)) isler.push({ k, lt, key });
+    }));
+    await Promise.all(isler.map(async ({ k, lt, key }) => {
+      lkBekle.add(key);
+      try {
+        const url = apiBase + '/asenta/pas/' + k.ep + '?listType=' + lt + '&processTitle=production';
+        const r = await ofetch.call(window, url, {
+          method: 'GET',
+          headers: { Accept: 'application/json, text/plain, */*', Authorization: hdr.Authorization, AS_DEVICE_ID: hdr.AS_DEVICE_ID || '' },
+          credentials: cred ? 'include' : 'omit'
+        });
+        if (r.ok) gelen(url, await r.text());
+      } catch (e) {}
+      lkBekle.delete(key);
+    }));
+  }
+  async function hazirla() { await listeCek(); await detayCek(); }
+
   // listedeki tüm kayıtların detayını (açıklamalar vs.) arka planda çek
   let cekiyor = false;
   async function detayCek() {
     if (cekiyor || !ofetch || !hdr.Authorization || !apiBase) return;
-    const need = [...lists.keys()].filter(n => !dets.has(n) && !bekle.has(n) && !hata.has(n)).slice(0, 200);
+    const need = [...lists.keys()].filter(n => !dets.has(n) && !bekle.has(n) && !hata.has(n)).slice(0, 400);
     if (!need.length) return;
     cekiyor = true;
     let i = 0;
@@ -173,7 +211,7 @@ if (/^asenta\./i.test(location.hostname)) {
     const t = fold(q).split(/\s+/).filter(Boolean);
     if (!t.length) return null;
     const r = [];
-    hay.forEach((h, no) => { if (t.every(x => h.all.includes(x))) r.push(no); });
+    hay.forEach((h, no) => { if (t.every(x => h.all.includes(x)) && kaynaklar(no).length) r.push(no); });
     return { t, r };
   }
 
@@ -198,6 +236,11 @@ if (/^asenta\./i.test(location.hostname)) {
 #asr-kutu .asr-x{cursor:pointer;color:#8b90b5;font-size:18px;line-height:1;display:none;padding:0 2px}
 #asr-kutu .asr-x:hover{color:#b91c1c}
 #asr-sonuc{position:fixed;z-index:2147483000;background:#fff;border:1px solid #d5d8ee;border-radius:14px;box-shadow:0 12px 32px rgba(31,37,68,.22);max-height:60vh;overflow:auto;display:none;font-family:inherit;font-size:13px;line-height:1.35}
+.asr-host{position:relative!important}
+#asr-kutu.asr-sol{position:static;transform:none;width:100%;min-width:0;margin:15px 0 0}
+.asr-it .a0{display:flex;flex-wrap:wrap;gap:4px;margin-bottom:3px}
+.asr-tag{font-size:10.5px;color:#5a5f87;background:#eceefb;border-radius:9px;padding:1px 8px}
+.asr-tag.asr-bu{color:#fff;background:#3949ab}
 .asr-it{padding:8px 12px;border-bottom:1px solid #f0f0f0;cursor:pointer}
 .asr-it:last-child{border-bottom:0}
 .asr-it:hover{background:#eff1fd}
@@ -267,7 +310,7 @@ if (/^asenta\./i.test(location.hostname)) {
     const r = kutu.getBoundingClientRect();
     sonuc.style.top = (r.bottom + 8) + 'px';
     sonuc.style.left = r.left + 'px';
-    sonuc.style.width = r.width + 'px';
+    sonuc.style.width = Math.max(r.width, 400) + 'px';
   }
 
   function listeyiCiz() {
@@ -282,7 +325,13 @@ if (/^asenta\./i.test(location.hostname)) {
       sonuc.appendChild(d);
       return;
     }
-    mevcut.r.slice(0, 40).forEach(no => {
+    const cur = simdiki();
+    const sirali = mevcut.r.slice().sort((a, b) => {
+      const ka = kaynaklar(a).some(k => k.slug === cur) ? 0 : 1;
+      const kb = kaynaklar(b).some(k => k.slug === cur) ? 0 : 1;
+      return ka - kb;
+    });
+    sirali.slice(0, 40).forEach(no => {
       const it = lists.get(no) || {};
       const h = hay.get(no);
       const div = document.createElement('div');
@@ -291,10 +340,14 @@ if (/^asenta\./i.test(location.hostname)) {
       mark(a1, it.flowName || no, mevcut.t);
       const a2 = document.createElement('div'); a2.className = 'a2';
       a2.textContent = [it.customerNo && ('Müşteri ' + it.customerNo), it.branch, it.createDate].filter(Boolean).join(' · ');
+      const ks = kaynaklar(no);
+      const etk = document.createElement('div'); etk.className = 'a0';
+      ks.forEach(k => { const t = document.createElement('span'); t.className = 'asr-tag' + (k.slug === cur ? ' asr-bu' : ''); t.textContent = k.ad; etk.appendChild(t); });
+      div.appendChild(etk);
       div.appendChild(a1); div.appendChild(a2);
       const pr = h && parca(h, mevcut.t);
       if (pr) { const a3 = document.createElement('div'); a3.className = 'a3'; mark(a3, pr, mevcut.t); div.appendChild(a3); }
-      div.addEventListener('click', () => ac(no));
+      div.addEventListener('click', () => git(no, ks.some(k => k.slug === cur) ? cur : (ks[0] && ks[0].slug)));
       sonuc.appendChild(div);
     });
     if (mevcut.r.length > 40) {
@@ -306,8 +359,9 @@ if (/^asenta\./i.test(location.hostname)) {
   }
 
   function rozetYaz() {
-    const toplam = lists.size;
-    const d = [...lists.keys()].filter(n => dets.has(n)).length;
+    const ks = [...lists.keys()].filter(n => kaynaklar(n).length);
+    const toplam = ks.length;
+    const d = ks.filter(n => dets.has(n)).length;
     let s = toplam ? (mevcut ? mevcut.r.length + '/' + toplam : toplam + ' kayıt') : '';
     if (toplam && d < toplam && (cekiyor || bekle.size)) s += ' · detay ' + d + '/' + toplam;
     rozet.textContent = s;
@@ -339,12 +393,37 @@ if (/^asenta\./i.test(location.hostname)) {
         if (tr) break;
       }
     }
+    if (!tr) {
+      // "Benim Taleplerim" / "Acentenin Talepleri" sekmesini değiştirip tekrar dene
+      const dig = document.querySelector('.ant-radio-button-wrapper:not(.ant-radio-button-wrapper-checked)');
+      if (dig) {
+        dig.click();
+        for (let i = 0; i < 8 && !tr; i++) { await bekleyip(300); filtre(); tr = satirlar().find(t => satirNo(t) === no); }
+      }
+    }
     if (!tr) return;
     tr.scrollIntoView({ block: 'center', behavior: 'smooth' });
     tr.classList.add('asr-flas');
     setTimeout(() => tr.classList.remove('asr-flas'), 1400);
     const hedef = [...tr.querySelectorAll('a,button,[role=button],span')].find(e => (e.textContent || '').trim().toUpperCase() === no) || tr;
     hedef.click();
+  }
+
+  // sonuca tıklayınca: başka listedeyse menüden o sayfaya geç, sonra satırı aç
+  async function git(no, slug) {
+    ozel = no;
+    sonuc.style.display = 'none';
+    if (slug && simdiki() !== slug) {
+      const a = document.querySelector('a[href*="islem=' + slug + '"]');
+      if (a) {
+        a.click();
+        for (let i = 0; i < 24; i++) {
+          await bekleyip(250);
+          if (simdiki() === slug && satirlar().some(t => satirNo(t) === no)) break;
+        }
+      }
+    }
+    await ac(no);
   }
 
   function kur() {
@@ -378,8 +457,8 @@ if (/^asenta\./i.test(location.hostname)) {
     document.body.appendChild(sonuc);
 
     let zm;
-    input.addEventListener('input', () => { clearTimeout(zm); zm = setTimeout(ara, 120); detayCek(); });
-    input.addEventListener('focus', () => { detayCek(); if (mevcut) listeyiCiz(); });
+    input.addEventListener('input', () => { clearTimeout(zm); zm = setTimeout(ara, 120); hazirla(); });
+    input.addEventListener('focus', () => { hazirla(); if (mevcut) listeyiCiz(); });
     input.addEventListener('keydown', e => {
       if (e.key === 'Escape') { input.value = ''; ara(); input.blur(); }
       else if (e.key === 'Enter' && mevcut && mevcut.r.length) ac(mevcut.r[0]);
@@ -399,14 +478,22 @@ if (/^asenta\./i.test(location.hostname)) {
   // kutuyu "Talep Türü" şeridinin sağına koyar (sayfa yeniden çizilirse tekrar yerleştirir)
   function yerles() {
     const ev = document.querySelector('.requestType');
-    if (!ev) {
-      if (kutu.parentNode) kutu.remove();
-      sonuc.style.display = 'none';
-      return false;
+    if (ev) {
+      kutu.classList.remove('asr-sol');
+      ev.classList.add('asr-host');
+      if (kutu.parentNode !== ev) ev.appendChild(kutu);
+      return true;
     }
-    ev.classList.add('asr-host');
-    if (kutu.parentNode !== ev) ev.appendChild(kutu);
-    return true;
+    // Talep Türü şeridi olmayan sayfalar (Yanıtınızı/Onayınızı Bekleyenler…): sol menünün üstüne
+    const menu = document.querySelector('.menu.fw-bold') || document.querySelector('.menu');
+    if (menu && menu.parentNode) {
+      kutu.classList.add('asr-sol');
+      if (kutu.parentNode !== menu.parentNode || menu.previousSibling !== kutu) menu.parentNode.insertBefore(kutu, menu);
+      return true;
+    }
+    if (kutu.parentNode) kutu.remove();
+    sonuc.style.display = 'none';
+    return false;
   }
 
   tazele = () => {
@@ -422,7 +509,6 @@ if (/^asenta\./i.test(location.hostname)) {
     if (!kur()) return;
     const goster = yerles();
     filtre();
-    if (goster && lists.size) detayCek();
   }
   const baslat = () => {
     bakim();
