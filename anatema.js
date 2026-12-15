@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Astr
 // @namespace    astra-sade-tema
-// @version      8.3
+// @version      8.5
 // @description  Anadolu Sigorta Astra arayüzünü sadeleştirir, modern ve profesyonel bir görünüm verir
 // @match        https://astra.anadolusigorta.com.tr/*
 // @run-at       document-start
@@ -2323,12 +2323,18 @@
             T + ' tr.question-row{display:flex;flex-direction:column;gap:5px;min-width:0;border:0!important;background:none!important;}',
             T + ' tr.question-row.ap-baslik{grid-column:1/-1;}',
             T + ' tr.question-row.ap-genis{grid-column:span 2;}',
+            T + ' tr.question-row.ap-genis3{grid-column:span 3;}',
+            /* bölüm başlığı (REFERANS POLİÇE BİLGİLERİ vb.) */
+            T + ' td.product-question-title{display:block;margin-top:10px;font-size:11.5px!important;font-weight:800!important;letter-spacing:.7px;color:#0f766e!important;text-transform:uppercase;}',
+            T + ' td.product-question-title hr{margin:7px 0 0!important;border:0!important;border-top:1px solid #e2e8f0!important;}',
+            T + ' td.product-question-title .fa{color:#14b8a6;margin-right:4px;}',
+            T + ' td.col-question-name .required-field{font-size:12px!important;line-height:1;margin-left:1px;}',
             T + ' tr.question-row>td{display:block;width:auto!important;padding:0!important;border:0!important;text-align:left!important;min-width:0;}',
             T + ' tr.question-row>td[colspan]{width:auto!important;}',
             /* etiket: küçük, gri, solda; sağda yeşil tik */
             T + ' td.col-question-name:not(.product-question-title){display:flex;align-items:center;gap:6px;font-size:11px!important;font-weight:700!important;letter-spacing:.4px;color:#64748b!important;text-transform:uppercase;min-height:30px;line-height:1.15;align-items:flex-end!important;text-align:left!important;}',
             T + ' td.col-question-name .required-field{color:#dc2626;font-style:normal;}',
-            T + ' td.col-question-name>div[style*="absolute"]{position:static!important;transform:none!important;order:3;margin-left:auto;align-self:center;}',
+            T + ' td.col-question-name>div[style*="absolute"]{display:none!important;}',
             T + ' tr.question-row.ap-ok>td.col-question-name:not(.product-question-title)::after{content:"\\2714";color:#16a34a;font-size:12px;order:2;margin-left:auto;}',
             T + ' tr.question-row.ap-ok>td.col-question-name>div[style*="absolute"]{margin-left:6px;}',
             /* kutular */
@@ -2341,10 +2347,18 @@
             T + ' tr.ap-ok .form-control:not([disabled]),' + T + ' tr.ap-ok .select2-selection--single{border-color:#86efac!important;background-color:#f7fef9!important;}',
             T + ' .form-control[disabled],' + T + ' .select2-container--disabled .select2-selection--single{background:#f1f5f9!important;border-style:dashed!important;}',
             /* Evet / Hayır -> düğme */
-            T + ' td:has(input[type=radio]){display:flex;gap:6px;}',
-            T + ' td label:has(input[type=radio]){flex:1;display:flex;align-items:center;justify-content:center;gap:6px;height:40px;margin:0!important;padding:0 10px;border:1.5px solid #cbd5e1;border-radius:10px;background:#fff;color:#475569;font-weight:700;cursor:pointer;transition:background .12s,border-color .12s;}',
-            T + ' td label:has(input[type=radio]:checked){background:#0d9488;border-color:#0d9488;color:#fff;}',
-            T + ' td label:has(input[type=radio]:checked) *{color:#fff!important;}',
+            T + ' td.ap-ynd>*:not(.ap-yn){display:none!important;}',
+            T + ' .ap-yn{display:flex;gap:6px;}',
+            T + ' .ap-yn button{flex:1;height:40px;border:1.5px solid #cbd5e1;border-radius:10px;background:#fff;color:#64748b;font-weight:700;font-size:13.5px;cursor:pointer;transition:background .12s;}',
+            T + ' .ap-yn button:hover{background:#f1f5f9;}',
+            T + ' .ap-yn button.ap-on{background:#0d9488;border-color:#0d9488;color:#fff;}',
+            T + ' .ap-yn button.ap-on.ap-h{background:#334155;border-color:#334155;}',
+            /* OTO / VARSAYILAN rozetleri */
+            T + ' tr.question-row>td:not(.col-question-name){position:relative;}',
+            T + ' tr.ap-oto>td:not(.col-question-name)::after,' + T + ' tr.ap-vars>td:not(.col-question-name)::after{position:absolute;top:20px;transform:translateY(-50%);font-size:10.5px;font-weight:700;background:#ccfbf1;color:#0f766e;border-radius:6px;padding:2px 7px;pointer-events:none;}',
+            T + ' tr.ap-oto>td:not(.col-question-name)::after{content:"OTO";right:34px;}',
+            T + ' tr.ap-vars>td:not(.col-question-name)::after{content:"VARSAYILAN";right:12px;}',
+            T + ' tr.ap-gizle{display:none!important;}',
             /* üst panel */
             '#ap-panel{margin:0 0 16px;}',
             '#ap-panel .ap-yap{display:flex;align-items:center;gap:14px;border:2px dashed #5eead4;background:#f0fdfa;border-radius:14px;padding:10px 16px;}',
@@ -2357,11 +2371,24 @@
             '#ap-doldur:hover{filter:brightness(1.07);}',
             '#ap-panel .ap-pt{display:flex;justify-content:space-between;font-size:11.5px;font-weight:600;color:#64748b;margin:12px 0 5px;}',
             '#ap-panel .ap-bar{height:6px;border-radius:6px;background:#e2e8f0;overflow:hidden;}',
-            '#ap-panel .ap-bar>div{height:100%;width:0;background:linear-gradient(90deg,#2dd4bf,#0d9488);transition:width .25s;}'
+            '#ap-panel .ap-bar>div{height:100%;width:0;background:linear-gradient(90deg,#2dd4bf,#0d9488);transition:width .25s;}',
+            '#productQuestionsFrame .box.box-default{border-radius:18px!important;box-shadow:0 10px 30px rgba(15,23,42,.10)!important;border:0!important;padding:22px 26px!important;background:#fff!important;}',
+            '#ap-panel .ap-ust{display:flex;align-items:center;justify-content:space-between;margin-bottom:16px;}',
+            '#ap-panel .ap-ust h1{margin:0;font-size:17px;font-weight:700;color:#0f4c81;}',
+            '#ap-panel .ap-seg{display:inline-flex;background:#eef2f7;border-radius:999px;padding:3px;gap:2px;}',
+            '#ap-panel .ap-seg span{padding:6px 16px;font-size:12.5px;font-weight:700;border-radius:999px;color:#475569;cursor:pointer;user-select:none;}',
+            '#ap-panel .ap-seg span.on{background:#0d9488;color:#fff;box-shadow:0 2px 6px rgba(13,148,136,.4);}',
+            '#ap-panel .ap-seg span:not(.on):hover{background:#dbe4ee;}',
+            '#productQuestionsFrame .ap-iptal{border-radius:999px!important;background:#fff!important;border:1.5px solid #cbd5e1!important;color:#475569!important;font-weight:700!important;padding:11px 22px!important;box-shadow:none!important;}',
+            '.ap-foot{display:flex!important;align-items:center;gap:12px;justify-content:flex-end;margin-top:14px;}',
+            '.ap-foot .ap-hint{margin-right:auto;font-size:12px;color:#64748b;order:0;}',
+            '.ap-foot .ap-iptal{order:1;}',
+            '.ap-foot #policyBenefitSubmitBtn{order:2;padding:12px 28px!important;}',
+            '.ap-hint .kbd{display:inline-block;background:#e2e8f0;border-radius:5px;padding:1px 6px;font-weight:700;font-size:11px;color:#334155;}'
         ].join('\n');
         (document.head || document.documentElement).appendChild(st);
 
-        const WIDE = ['urun adi', 'uzmanlik alani', 'calistigi kurum', 'isyeri adresi'];
+        const WIDE = ['urun adi', 'uzmanlik alani', 'calistigi kurum', 'isyeri il', 'isyeri ilce', 'basamak', 'sbm otorizasyon kodu'], WIDE3 = ['isyeri adresi'];
         const tablo = () => document.getElementById('productQuestionsTable');
         const satirlar = () => { const t = tablo(); return t ? [].slice.call(t.querySelectorAll('tbody > tr.question-row')) : []; };
         function etiket(tr) {
@@ -2372,9 +2399,9 @@
         function etiketle() {
             satirlar().forEach(tr => {
                 if (tr.__ap) return; tr.__ap = 1;
-                if (tr.querySelector('.product-question-title')) { tr.classList.add('ap-baslik'); return; }
+                if (tr.querySelector('.product-question-title')) { tr.classList.add('ap-baslik'); if (fold(tr.textContent) === 'genel bilgiler') tr.classList.add('ap-gizle'); return; }
                 const k = etiket(tr); tr.setAttribute('data-ap', k);
-                if (WIDE.indexOf(k) > -1) tr.classList.add('ap-genis');
+                if (WIDE.indexOf(k) > -1) tr.classList.add('ap-genis'); else if (WIDE3.indexOf(k) > -1) tr.classList.add('ap-genis3');
             });
         }
         function dolu(tr) {
@@ -2392,7 +2419,8 @@
             if (var_ && kutu.contains(var_)) return true;
             if (var_) var_.remove();
             const p = document.createElement('div'); p.id = 'ap-panel';
-            p.innerHTML = '<div class="ap-yap"><div class="ap-ic">📋</div><div class="ap-tx"><b>Doktor bilgisini yapıştır, alanlar kendiliğinden dolsun</b><textarea id="ap-yapistir" placeholder="Metni buraya yapıştır (Ctrl+V)"></textarea></div><button type="button" id="ap-doldur">⚡ DOLDUR</button></div><div class="ap-pt"><span>Doldurulan alan</span><span class="ap-say"></span></div><div class="ap-bar"><div></div></div>';
+            p.innerHTML = '<div class="ap-ust"><h1>\u2753 GENEL BİLGİLER</h1><div class="ap-seg"><span data-k="439">TIBBİ</span><span data-k="429">HEKİM</span></div></div><div class="ap-yap"><div class="ap-ic">\uD83D\uDCCB</div><div class="ap-tx"><b>Doktor bilgisini yapıştır, hepsi kendiliğinden dolsun</b><textarea id="ap-yapistir" placeholder="WhatsApp\'tan gelen metni / Özetle sonucunu buraya yapıştır (Ctrl+V)"></textarea></div><button type="button" id="ap-doldur">\u26A1 DOLDUR</button></div><div class="ap-pt"><span>Doldurulan alan</span><span class="ap-say"></span></div><div class="ap-bar"><div></div></div>';
+            [].forEach.call(p.querySelectorAll('.ap-seg span'), sp => sp.addEventListener('click', () => { const b = document.querySelector(T + ' button[title="ÜRÜN ADI: ' + sp.getAttribute('data-k') + '"]'); if (b) b.click(); }));
             kutu.insertBefore(p, kutu.firstChild);
             const ta = p.querySelector('#ap-yapistir'), bt = p.querySelector('#ap-doldur');
             ta.addEventListener('paste', () => setTimeout(() => bt.click(), 60));
@@ -2422,12 +2450,60 @@
             satirlar().forEach(tr => { const k = tr.getAttribute('data-ap'); if (k && o[k] != null && yaz(tr, o[k])) n++; });
             return n;
         }
+        function ynYap() {
+            satirlar().forEach(tr => {
+                const rd = [].slice.call(tr.querySelectorAll('input[type=radio]')); if (!rd.length) return;
+                const td = rd[0].closest('td'); if (!td) return;
+                let yn = td.querySelector(':scope > .ap-yn');
+                if (yn && yn.__rd && yn.__rd.length === rd.length && yn.__rd.every((r, i) => r === rd[i])) return;
+                if (yn) yn.remove();
+                yn = document.createElement('div'); yn.className = 'ap-yn'; yn.__rd = rd;
+                rd.forEach((r, i) => {
+                    const lab = r.closest('label') || (r.id && document.querySelector('label[for="' + r.id + '"]'));
+                    let tx = lab ? lab.textContent.trim() : '';
+                    const f = fold(tx); if (f !== 'evet' && f !== 'hayir') tx = (i === 0 ? 'Evet' : 'Hayır');
+                    const b = document.createElement('button'); b.type = 'button'; b.textContent = tx;
+                    if (fold(tx) === 'hayir') b.className = 'ap-h';
+                    b.addEventListener('click', e => { e.preventDefault(); e.stopPropagation(); r.click(); if (!r.checked) { try { (lab || r.parentNode).click(); } catch (x) {} } guncelle(); });
+                    yn.appendChild(b);
+                });
+                td.classList.add('ap-ynd'); td.appendChild(yn);
+            });
+        }
+        function durumlar() {
+            satirlar().forEach(tr => {
+                const yn = tr.querySelector('.ap-yn');
+                if (yn) [].forEach.call(yn.children, (b, i) => { const on = !!(yn.__rd[i] && yn.__rd[i].checked); if (b.classList.contains('ap-on') !== on) b.classList.toggle('ap-on', on); });
+                const k = tr.getAttribute('data-ap');
+                if (k === 'yillik hasta sayisi') { const i = tr.querySelector('input:not([type=hidden])'); const v = !!i && i.value === '99999'; if (tr.classList.contains('ap-vars') !== v) tr.classList.toggle('ap-vars', v); }
+                if (true) { const s = tr.querySelector('select'); const v = !!s && s.disabled && dolu(tr); if (tr.classList.contains('ap-oto') !== v) tr.classList.toggle('ap-oto', v); }
+                if (k === 'urun adi') {
+                    const s = tr.querySelector('select'), p = document.getElementById('ap-panel'); if (!p) return;
+                    const txt = s && s.selectedIndex >= 0 ? s.options[s.selectedIndex].text : '', val = s ? s.value : '';
+                    [].forEach.call(p.querySelectorAll('.ap-seg span'), sp => { const kod = sp.getAttribute('data-k'); const on = !!s && (val === kod || new RegExp('^\\s*' + kod + '(\\D|$)').test(txt)); if (sp.classList.contains('on') !== on) sp.classList.toggle('on', on); });
+                }
+            });
+        }
+        function altYap() {
+            const b = document.getElementById('policyBenefitSubmitBtn'), fr = document.getElementById('productQuestionsFrame'); if (!b || !fr || !fr.contains(b)) return;
+            [].forEach.call(fr.querySelectorAll('button,a.btn,input[type=button]'), x => { const f = fold(x.textContent || x.value); if (f.indexOf('iptal') > -1 && f.length < 12 && !x.classList.contains('ap-iptal')) x.classList.add('ap-iptal'); });
+            const foot = b.parentElement; if (!foot || foot.querySelector(':scope > .ap-hint')) return;
+            if (foot.contains(tablo()) || foot.contains(document.getElementById('ap-panel'))) return;
+            foot.classList.add('ap-foot');
+            const h = document.createElement('div'); h.className = 'ap-hint'; h.innerHTML = '<span class="kbd">Tab</span> sonraki alan &nbsp; <span class="kbd">Enter</span> İLERİ';
+            foot.insertBefore(h, foot.firstChild);
+        }
+        document.addEventListener('keydown', e => {
+            if (e.key !== 'Enter' || e.isComposing) return; const t = e.target;
+            if (!t || !t.closest || !t.closest(T) || t.tagName !== 'INPUT' || t.type !== 'text' || t.classList.contains('select2-search__field')) return;
+            const b = document.getElementById('policyBenefitSubmitBtn'); if (b && b.offsetParent !== null) { e.preventDefault(); b.click(); }
+        }, true);
         let zaman = 0;
         function guncelle() {
             clearTimeout(zaman);
             zaman = setTimeout(() => {
                 if (!tablo()) return;
-                etiketle(); if (!panelYap()) return;
+                etiketle(); if (!panelYap()) return; ynYap(); altYap();
                 let top = 0, ok = 0;
                 satirlar().forEach(tr => {
                     if (tr.classList.contains('ap-baslik') || tr.offsetParent === null) return;
@@ -2435,6 +2511,7 @@
                     top++; const d = dolu(tr); if (d) ok++;
                     if (tr.classList.contains('ap-ok') !== d) tr.classList.toggle('ap-ok', d);
                 });
+                durumlar();
                 const p = document.getElementById('ap-panel'); if (!p) return;
                 const bar = p.querySelector('.ap-bar>div'), sy = p.querySelector('.ap-say');
                 const w = (top ? Math.round(ok * 100 / top) : 0) + '%', tx = ok + ' / ' + top;
