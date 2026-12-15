@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Astr
 // @namespace    astra-sade-tema
-// @version      4.7
+// @version      4.8
 // @description  Anadolu Sigorta Astra arayüzünü sadeleştirir, modern ve profesyonel bir görünüm verir
 // @match        https://astra.anadolusigorta.com.tr/*
 // @run-at       document-start
@@ -1998,6 +1998,44 @@
         document.addEventListener('click', e => { if (!w.contains(e.target)) menu.style.display = 'none'; }, true);
         document.body.appendChild(w);
     }
+
+    // ---- ÇALIŞTIĞI KURUM (select2) hızlandırma: Türkçe harf farkı yok (siv = SİVAS), çok kelimeli arama, en çok 60 sonuç çizilir ----
+    (function kurumHizli() {
+        const ID = 'selectPQValueCode_217', MAX = 60;
+        const norm = t => String(t || '').replace(/İ/g, 'i').replace(/I/g, 'ı').toLowerCase()
+            .replace(/ı/g, 'i').replace(/ç/g, 'c').replace(/ğ/g, 'g').replace(/ö/g, 'o').replace(/ş/g, 's').replace(/ü/g, 'u')
+            .replace(/\s+/g, ' ').trim();
+        let sayac = 0, sonParams = null;
+        function matcher(params, data) {
+            if (params !== sonParams) { sonParams = params; sayac = 0; }   // her sorgu kendi sayacıyla başlar
+            const term = norm(params && params.term);
+            if (data.children) return null;                 // grup yapısı varsa dokunma (aşağıda zaten yama uygulanmaz)
+            if (!term) return (++sayac <= MAX) ? data : null;
+            const metin = data._n || (data._n = norm(data.text));
+            const w = term.split(' ');
+            for (let i = 0; i < w.length; i++) if (metin.indexOf(w[i]) < 0) return null;
+            return (++sayac <= MAX) ? data : null;
+        }
+        function yama() {
+            try {
+                const $ = window.jQuery; if (!$) return;
+                const sel = $('#' + ID); if (!sel.length) return;
+                const inst = sel.data('select2'); if (!inst || inst.__astraHizli) return;
+                const o = inst.options && inst.options.options;
+                if (!o || o.ajax || o.data === undefined && sel.find('optgroup').length) { inst.__astraHizli = 1; return; }
+                o.matcher = matcher;
+                inst.__astraHizli = 1;
+            } catch (e) { /* sessizce geç */ }
+        }
+        // select2 açılırken (liste her yeniden kurulduğunda) yama uygula
+        function bagla() {
+            const $ = window.jQuery; if (!$ || bagla.ok) return;
+            bagla.ok = 1;
+            $(document).on('select2:opening select2:open', '#' + ID, yama);
+        }
+        bagla();
+        document.addEventListener('mousedown', e => { if (e.target.closest && e.target.closest('.col-value-code')) { bagla(); yama(); } }, true);
+    })();
 
     // ---- SBM OTO: kutunun en altında yanıp sönen düğme + Değer alanlarını otomatik doldur ----
     const SBM_KOD = '9d21cf41f7ee94e5380a2e678dba9050';   // #selectPQValueCode_2129 alanına yazılır
