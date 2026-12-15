@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         WhatsApp Özetle (Doktor Bilgi Okuyucu köprüsü)
 // @namespace    http://tampermonkey.net/
-// @version      5.3
+// @version      5.5
 // @description  WhatsApp Web: PDF / resim mesajına sağ tık > "Özetle". Doktor Bilgi Okuyucu gömülü; arka planda otomatik açılır, özet WhatsApp'ın içinde çıkar.
 // @author       Yasinjo Remix
 // @match        https://web.whatsapp.com/*
@@ -1117,6 +1117,15 @@
         function summaryText(p) {
             return p.lines.map(i => i.head ? '\n' + i.head : i.l + ': ' + i.v).join('\n').trim();
         }
+        // Özet panoya sessizce konur; sayfa o an odakta değilse (araç sekmesi öndeyse) odağa dönünce / ilk tıklamada tekrar dener
+        let bekleyenKopya = '';
+        function denemeKopya() {
+            if (!bekleyenKopya) return; const t = bekleyenKopya;
+            try { if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(t).then(function () { if (bekleyenKopya === t) bekleyenKopya = ''; }, function () {}); } catch (e) {}
+        }
+        window.addEventListener('focus', denemeKopya);
+        document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible') denemeKopya(); });
+        document.addEventListener('pointerdown', denemeKopya, true);
         function render(res, fileCount) {
             if (panel && panel._min) setMin(false);
             bodyEl.textContent = '';
@@ -1159,7 +1168,9 @@
             }
             lastText = persons.map(summaryText).join('\n\n');
             // Astra'daki "yapıştır" kutusu panodan okusun diye özeti sessizce panoya koyar (odağı almaz; izin yoksa sessizce geçer)
-            if (lastText) { try { if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(lastText).catch(function () {}); } catch (e) {} }
+            if (lastText) { bekleyenKopya = lastText; denemeKopya(); }
+            // Astra sekmesine anında geçsin: köprü (whatsap.js) bu değeri Astra tarafına taşır
+            if (lastText) { try { GM_setValue('astraDoktorOzet', JSON.stringify({ t: lastText, ts: Date.now() })); } catch (e) {} }
             const bs = [];
             if (lastText) bs.push(btn('Hepsini kopyala', '#6c5ce7', () => copy(lastText, () => setStatus('✅ Özet panoya kopyalandı', '#4cd98a'))));
             setFoot(bs, '⚠ işaretli satırlar OCR emin değil: görselle karşılaştır. Satıra tıklayınca kopyalar.');
