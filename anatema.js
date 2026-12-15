@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Astr
 // @namespace    astra-sade-tema
-// @version      9.4
+// @version      9.5
 // @description  Anadolu Sigorta Astra arayüzünü sadeleştirir, modern ve profesyonel bir görünüm verir
 // @match        https://astra.anadolusigorta.com.tr/*
 // @match        https://asenta.anadolusigorta.com.tr/*
@@ -239,8 +239,11 @@ if (/^asenta\./i.test(location.hostname)) {
 .asr-host{position:relative!important}
 #asr-kutu.asr-sol{position:static;transform:none;width:100%;min-width:0;margin:15px 0 0}
 .asr-it .a0{display:flex;flex-wrap:wrap;gap:4px;margin-bottom:3px}
-.asr-tag{font-size:10.5px;color:#5a5f87;background:#eceefb;border-radius:9px;padding:1px 8px}
-.asr-tag.asr-bu{color:#fff;background:#3949ab}
+.asr-tag{font-size:12px;font-weight:700;letter-spacing:.2px;color:#fff;background:#3949ab;border-radius:6px;padding:3px 10px;line-height:1.3}
+.asr-tag.t-yanit{background:#e65100}
+.asr-tag.t-onay{background:#2e7d32}
+.asr-tag.t-gonder{background:#3949ab}
+.asr-it .a0{margin-bottom:5px}
 .asr-it{padding:8px 12px;border-bottom:1px solid #f0f0f0;cursor:pointer}
 .asr-it:last-child{border-bottom:0}
 .asr-it:hover{background:#eff1fd}
@@ -273,11 +276,11 @@ if (/^asenta\./i.test(location.hostname)) {
     if (p < metin.length) el.appendChild(document.createTextNode(metin.slice(p)));
   }
 
-  function parca(h, tokens) {
+  function parca(h, tokens, haric) {
     // eşleşen en uzun (açıklama gibi) metin parçasını kısaltıp göster
     let en = null;
     for (const p of h.ps) {
-      if (tokens.some(t => p.f.includes(t)) && p.s.length > 22 && (!en || p.s.length > en.s.length)) en = p;
+      if (p.s !== haric && tokens.some(t => p.f.includes(t)) && p.s.length > 22 && (!en || p.s.length > en.s.length)) en = p;
     }
     if (!en) return null;
     const i = Math.min(...tokens.map(t => { const k = en.f.indexOf(t); return k < 0 ? 1e9 : k; }));
@@ -342,10 +345,10 @@ if (/^asenta\./i.test(location.hostname)) {
       a2.textContent = [it.customerNo && ('Müşteri ' + it.customerNo), it.branch, it.createDate].filter(Boolean).join(' · ');
       const ks = kaynaklar(no);
       const etk = document.createElement('div'); etk.className = 'a0';
-      ks.forEach(k => { const t = document.createElement('span'); t.className = 'asr-tag' + (k.slug === cur ? ' asr-bu' : ''); t.textContent = k.ad; etk.appendChild(t); });
+      ks.forEach(k => { const t = document.createElement('span'); t.className = 'asr-tag ' + (k.slug === 'yanitinizi-bekleyenler' ? 't-yanit' : k.slug === 'onayinizi-bekleyenler' ? 't-onay' : 't-gonder'); t.textContent = k.ad; etk.appendChild(t); });
       div.appendChild(etk);
       div.appendChild(a1); div.appendChild(a2);
-      const pr = h && parca(h, mevcut.t);
+      const pr = h && parca(h, mevcut.t, it.flowName);
       if (pr) { const a3 = document.createElement('div'); a3.className = 'a3'; mark(a3, pr, mevcut.t); div.appendChild(a3); }
       div.addEventListener('click', () => git(no, ks.some(k => k.slug === cur) ? cur : (ks[0] && ks[0].slug)));
       sonuc.appendChild(div);
