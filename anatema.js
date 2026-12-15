@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Astr
 // @namespace    astra-sade-tema
-// @version      6.4
+// @version      6.5
 // @description  Anadolu Sigorta Astra arayüzünü sadeleştirir, modern ve profesyonel bir görünüm verir
 // @match        https://astra.anadolusigorta.com.tr/*
 // @run-at       document-start
@@ -2126,7 +2126,45 @@
                 } catch (e) { clearInterval(bekle); }
             }, 250);
         }
-        const tara = () => { const s = document.getElementById(ID); if (s) dene(s); };
+        // ---- UZMANLIK ALANI satırına iki düğme: TIBBİ -> ÜRÜN ADI'nda 439, HEKİM -> 429 ----
+        function listedenSec(sel, kod, bitti) {
+            const j = window.jQuery; if (!j || !sel || !j(sel).data('select2')) { bitti && bitti(false); return; }
+            const $s = j(sel), inst = $s.data('select2'); let m = 0;
+            otoYapiyor = true; $s.select2('open');
+            const ara = setInterval(() => {
+                m++;
+                try {
+                    const lis = [].slice.call(inst.$dropdown[0].querySelectorAll('.select2-results__option')).filter(li => li.hasAttribute('aria-selected'));
+                    if (!lis.length && m < 40) return;
+                    clearInterval(ara);
+                    const re = new RegExp('^\\s*' + kod + '(\\D|$)');
+                    const li = lis.find(l => re.test(l.textContent));
+                    if (li) li.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, cancelable: true, view: window }));
+                    $s.select2('close'); setTimeout(() => { otoYapiyor = false; }, 600);
+                    bitti && bitti(!!li);
+                } catch (e) { clearInterval(ara); otoYapiyor = false; try { $s.select2('close'); } catch (x) {} bitti && bitti(false); }
+            }, 250);
+        }
+        function uzmanlikDugme(sel) {
+            if (sel.__uaDgm) return; sel.__uaDgm = 1;
+            const td = sel.closest('td') || sel.parentNode; if (!td) return;
+            const kutu = document.createElement('div'); kutu.style.cssText = 'margin-top:6px;display:flex;gap:6px;align-items:center;flex-wrap:wrap;';
+            const not = document.createElement('span'); not.style.cssText = 'font-size:11px;color:#0f766e;';
+            const yap = (ad, kod) => {
+                const b = document.createElement('button'); b.type = 'button'; b.textContent = ad;
+                b.style.cssText = 'background:#0d9488;border:1px solid #0f766e;color:#fff;font-weight:600;font-size:12px;padding:3px 12px;border-radius:3px;cursor:pointer;';
+                b.onclick = e => {
+                    e.preventDefault(); e.stopPropagation();
+                    const u = document.getElementById(ID); if (!u) { not.textContent = 'ÜRÜN ADI kutusu bulunamadı'; return; }
+                    not.textContent = '…';
+                    listedenSec(u, kod, ok => { not.textContent = ok ? '✔ ÜRÜN ADI: ' + kod : 'Listede ' + kod + ' çıkmadı'; });
+                };
+                return b;
+            };
+            kutu.appendChild(yap('TIBBİ', '439')); kutu.appendChild(yap('HEKİM', '429')); kutu.appendChild(not);
+            td.appendChild(kutu);
+        }
+        const tara = () => { const s = document.getElementById(ID); if (s) dene(s); const u = document.getElementById('selectPQValueCode_64912'); if (u) uzmanlikDugme(u); };
         new MutationObserver(tara).observe(document.documentElement, { childList: true, subtree: true });
         tara();
     })();
