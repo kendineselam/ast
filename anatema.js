@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Astr
 // @namespace    astra-sade-tema
-// @version      4.9
+// @version      5.0
 // @description  Anadolu Sigorta Astra arayüzünü sadeleştirir, modern ve profesyonel bir görünüm verir
 // @match        https://astra.anadolusigorta.com.tr/*
 // @run-at       document-start
@@ -2001,7 +2001,7 @@
 
     // ---- ÇALIŞTIĞI KURUM (select2) hızlandırma: Türkçe harf farkı yok (siv = SİVAS), çok kelimeli arama, en çok 60 sonuç çizilir ----
     (function kurumHizli() {
-        const ID = 'selectPQValueCode_217', MAX = 60, BEKLE = 650;
+        const ID = 'selectPQValueCode_217', MAX = 60, BEKLE = 450, MIN_HARF = 3;
         const norm = t => String(t || '').replace(/İ/g, 'i').replace(/I/g, 'ı').toLowerCase()
             .replace(/ı/g, 'i').replace(/ç/g, 'c').replace(/ğ/g, 'g').replace(/ö/g, 'o').replace(/ş/g, 's').replace(/ü/g, 'u')
             .replace(/\s+/g, ' ').trim();
@@ -2024,11 +2024,22 @@
                 const o = inst.options && inst.options.options;
                 if (!o) return;
                 inst.__astraHizli = 1;
-                if (o.ajax || (inst.dataAdapter && inst.dataAdapter.ajaxOptions)) {
-                    // Liste sunucudan geliyor: her harfte istek atma, yazmayı bırakınca (BEKLE ms) tek istek at
-                    const ao = inst.dataAdapter && inst.dataAdapter.ajaxOptions;
-                    if (ao) ao.delay = BEKLE;
-                    if (o.ajax) o.ajax.delay = BEKLE;
+                if (inst.dataAdapter && typeof inst.dataAdapter.query === 'function' && (o.ajax || inst.dataAdapter.ajaxOptions)) {
+                    // Liste sunucudan geliyor (her istek 282 alan gönderir, 1-2 harfte 2,5 MB döner). Kısa aramada ve boş açılışta istek atma;
+                    // 3+ harfte yazmayı bırakınca (BEKLE ms) tek istek at; aynı kelime tekrar sorulursa önbellekten ver.
+                    const orijinal = inst.dataAdapter.query.bind(inst.dataAdapter);
+                    const onbellek = {};
+                    let zamanlayici = 0;
+                    inst.dataAdapter.query = function (params, cb) {
+                        const t = String((params && params.term) || '').trim();
+                        clearTimeout(zamanlayici);
+                        if (t.length < MIN_HARF) { cb({ results: [{ id: '', text: 'En az ' + MIN_HARF + ' harf yaz...', disabled: true }] }); return; }
+                        const k = norm(t);
+                        if (onbellek[k]) { cb(onbellek[k]); return; }
+                        zamanlayici = setTimeout(() => {
+                            orijinal(params, function (veri) { if (veri && veri.results && veri.results.length) onbellek[k] = veri; cb(veri); });
+                        }, BEKLE);
+                    };
                     return;
                 }
                 if (o.data === undefined && sel.find('optgroup').length) return;
