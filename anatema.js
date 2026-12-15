@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Astr
 // @namespace    astra-sade-tema
-// @version      9.9
+// @version      10.0
 // @description  Anadolu Sigorta Astra arayüzünü sadeleştirir, modern ve profesyonel bir görünüm verir
 // @match        https://astra.anadolusigorta.com.tr/*
 // @match        https://asenta.anadolusigorta.com.tr/*
@@ -195,7 +195,7 @@ if (/^asenta\./i.test(location.hostname)) {
     cekiyor = true;
     let i = 0;
     const isci = async () => {
-      while (i < need.length) {
+      while (i < need.length && Date.now() > durdur) {
         const n = need[i++];
         bekle.add(n);
         try {
@@ -228,7 +228,7 @@ if (/^asenta\./i.test(location.hostname)) {
   }
 
   // ---------- arayüz ----------
-  let kutu, input, rozet, sonuc, panel, ozel = null, mevcut = null, kapali = false, secili = null;
+  let kutu, input, rozet, sonuc, panel, ozel = null, mevcut = null, kapali = false, secili = null, durdur = 0;
 
   function css() {
     if (document.getElementById('asr-css')) return;
@@ -522,7 +522,6 @@ if (/^asenta\./i.test(location.hostname)) {
     }
     secili = no;
     filtre();
-    detayGoster(no);
     tr.scrollIntoView({ block: 'center', behavior: 'smooth' });
     tr.classList.add('asr-flas');
     setTimeout(() => tr.classList.remove('asr-flas'), 1600);
@@ -534,22 +533,26 @@ if (/^asenta\./i.test(location.hostname)) {
   async function git(no, slug) {
     ozel = no;
     kapali = true;
+    durdur = Date.now() + 30000;   // arka plandaki detay çekmeyi durdur: sayfanın kendi listesi hızlı yüklensin
     sonuc.style.display = 'none';
     if (slug && simdiki() !== slug) {
       const yol = '/pas?islem=' + slug;
+      // liste yavaş yüklenebilir: 15 sn'ye kadar bekle
       const bekle2 = async n => { for (let i = 0; i < n; i++) { await bekleyip(250); if (simdiki() === slug && satirlar().length) return true; } return false; };
-      // 1) menüdeki bağlantı varsa ona tıkla
+      // 1) menüdeki bağlantıya tıkla
       const a = document.querySelector('a[href*="islem=' + slug + '"]');
-      if (a) { a.click(); if (await bekle2(14)) { await ac(no); return; } }
-      // 2) menü yoksa: adresi değiştirip yönlendiriciye haber ver
+      if (a) { a.click(); await bekle2(60); }
+      // 2) adres hâlâ değişmediyse: adresi değiştirip yönlendiriciye haber ver
       if (simdiki() !== slug) {
         try { history.pushState(history.state, '', yol); window.dispatchEvent(new PopStateEvent('popstate', { state: history.state })); } catch (e) {}
-        if (await bekle2(14)) { await ac(no); return; }
+        await bekle2(40);
       }
-      // 3) olmadıysa sayfayı yeniden aç, yüklenince satırı aç
-      try { sessionStorage.setItem('asrBekleyen', JSON.stringify({ no, slug, ts: Date.now() })); } catch (e) {}
-      location.href = yol;
-      return;
+      // 3) en son çare: sayfayı yeniden aç (Asenta bazen ana sayfaya atabilir, o yüzden yalnız adres hiç değişmediyse)
+      if (simdiki() !== slug) {
+        try { sessionStorage.setItem('asrBekleyen', JSON.stringify({ no, slug, ts: Date.now() })); } catch (e) {}
+        location.href = yol;
+        return;
+      }
     }
     await ac(no);
   }
