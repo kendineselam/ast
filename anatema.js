@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Astr
 // @namespace    astra-sade-tema
-// @version      10.0
+// @version      10.1
 // @description  Anadolu Sigorta Astra arayüzünü sadeleştirir, modern ve profesyonel bir görünüm verir
 // @match        https://astra.anadolusigorta.com.tr/*
 // @match        https://asenta.anadolusigorta.com.tr/*
@@ -464,16 +464,27 @@ if (/^asenta\./i.test(location.hostname)) {
     const cur = simdiki();
     const bul = () => satirlar().find(t => satirNo(t) === no);
     const aktifSayfa = () => { const x = document.querySelector('.ant-pagination-item-active'); return x ? (+x.textContent || 1) : 1; };
+    // tıkladıktan sonra sayfa gerçekten değişene ve tablo yüklenene kadar bekle (yavaş bağlantıda yanlış sayfaya atlamasın)
+    const degisBekle = async hedef => {
+      for (let i = 0; i < 24; i++) {
+        await bekleyip(250);
+        const yuk = document.querySelector('.basic-table .ant-spin-spinning');
+        if (!yuk && (hedef == null || aktifSayfa() === hedef)) break;
+      }
+      await bekleyip(250);
+    };
     const sayfaGit = async n => {
       for (let i = 0; i < 30; i++) {
         const it = [...document.querySelectorAll('.ant-pagination-item')].find(e => +e.textContent === n);
-        if (it) { if (aktifSayfa() !== n) { it.click(); await bekleyip(450); } return true; }
+        if (it) { if (aktifSayfa() !== n) { it.click(); await degisBekle(n); } return true; }
         const cur = aktifSayfa();
         const atla = n > cur + 5 ? '.ant-pagination-jump-next' : (n < cur - 5 ? '.ant-pagination-jump-prev' : '');
         const btn = (atla && document.querySelector(atla)) || document.querySelector(n > cur ? '.ant-pagination-next:not(.ant-pagination-disabled)' : '.ant-pagination-prev:not(.ant-pagination-disabled)');
         if (!btn) return false;
+        const once = aktifSayfa();
         btn.click();
-        await bekleyip(350);
+        for (let k = 0; k < 24; k++) { await bekleyip(250); if (aktifSayfa() !== once && !document.querySelector('.basic-table .ant-spin-spinning')) break; }
+        await bekleyip(250);
       }
       return false;
     };
@@ -495,7 +506,8 @@ if (/^asenta\./i.test(location.hostname)) {
       const lt2 = ['agency', 'user'].find(l => lk[cur + '|' + l] && lk[cur + '|' + l].has(no));
       const sira = lt2 ? [...lk[cur + '|' + lt2]].indexOf(no) : -1;
       const aktif0 = aktifSayfa();
-      const boy = (satirlar().length >= 10 || aktif0 === 1) ? Math.max(satirlar().length, 10) : 10;
+      const sonSayfa = !!document.querySelector('.ant-pagination-next.ant-pagination-disabled');
+      const boy = Math.max(1, (!sonSayfa || aktif0 === 1) ? satirlar().length : 10);   // bir sayfadaki satır sayısı (örn. 5)
       if (sira >= 0) {
         // tahmin: liste sırası = tablo sırası
         if (await sayfaGit(Math.floor(sira / boy) + 1)) { await bekleyip(250); tr = bul(); }
@@ -508,8 +520,10 @@ if (/^asenta\./i.test(location.hostname)) {
             if (tr) break;
             const sonraki = document.querySelector('.ant-pagination-next:not(.ant-pagination-disabled)');
             if (!sonraki) break;
+            const once = aktifSayfa();
             sonraki.click();
-            await bekleyip(400);
+            for (let k = 0; k < 24; k++) { await bekleyip(250); if (aktifSayfa() !== once && !document.querySelector('.basic-table .ant-spin-spinning')) break; }
+            await bekleyip(250);
           }
         }
       }
@@ -530,6 +544,20 @@ if (/^asenta\./i.test(location.hostname)) {
   }
 
   // sonuca tıklayınca: başka listedeyse menüden o sayfaya geç, sonra satırı aç
+  // hedef sayfanın tablosu gerçekten yüklendi mi? (sayfa geçince eski sayfanın satırları bir süre ekranda kalır)
+  async function tabloHazir(slug, ms) {
+    const t0 = Date.now();
+    await bekleyip(500);
+    while (Date.now() - t0 < ms) {
+      const donuyor = document.querySelector('.basic-table .ant-spin-spinning');
+      const rows = satirlar();
+      const uygun = rows.some(t => { const n = satirNo(t); return n && kaynaklar(n).some(k => k.slug === slug); });
+      if (!donuyor && rows.length && (uygun || Date.now() - t0 > 5000)) return true;
+      await bekleyip(250);
+    }
+    return false;
+  }
+
   async function git(no, slug) {
     ozel = no;
     kapali = true;
@@ -537,22 +565,23 @@ if (/^asenta\./i.test(location.hostname)) {
     sonuc.style.display = 'none';
     if (slug && simdiki() !== slug) {
       const yol = '/pas?islem=' + slug;
-      // liste yavaş yüklenebilir: 15 sn'ye kadar bekle
-      const bekle2 = async n => { for (let i = 0; i < n; i++) { await bekleyip(250); if (simdiki() === slug && satirlar().length) return true; } return false; };
+      const urlBekle = async n => { for (let i = 0; i < n; i++) { if (simdiki() === slug) return true; await bekleyip(250); } return false; };
       // 1) menüdeki bağlantıya tıkla
       const a = document.querySelector('a[href*="islem=' + slug + '"]');
-      if (a) { a.click(); await bekle2(60); }
+      if (a) { a.click(); await urlBekle(24); }
       // 2) adres hâlâ değişmediyse: adresi değiştirip yönlendiriciye haber ver
       if (simdiki() !== slug) {
         try { history.pushState(history.state, '', yol); window.dispatchEvent(new PopStateEvent('popstate', { state: history.state })); } catch (e) {}
-        await bekle2(40);
+        await urlBekle(16);
       }
-      // 3) en son çare: sayfayı yeniden aç (Asenta bazen ana sayfaya atabilir, o yüzden yalnız adres hiç değişmediyse)
+      // 3) en son çare: sayfayı yeniden aç (yalnız adres hiç değişmediyse)
       if (simdiki() !== slug) {
         try { sessionStorage.setItem('asrBekleyen', JSON.stringify({ no, slug, ts: Date.now() })); } catch (e) {}
         location.href = yol;
         return;
       }
+      // yeni sayfanın tablosu yüklenene kadar bekle (en çok 15 sn)
+      await tabloHazir(slug, 15000);
     }
     await ac(no);
   }
@@ -566,7 +595,7 @@ if (/^asenta\./i.test(location.hostname)) {
       if (simdiki() !== p.slug || !satirlar().length || !Object.keys(lk).some(k => k.indexOf(p.slug + '|') === 0)) return;
       sessionStorage.removeItem('asrBekleyen');
       ozel = p.no; kapali = true;
-      ac(p.no);
+      tabloHazir(p.slug, 15000).then(() => ac(p.no));
     } catch (e) {}
   }
 
