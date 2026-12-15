@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Astr
 // @namespace    astra-sade-tema
-// @version      4.4
+// @version      4.5
 // @description  Anadolu Sigorta Astra arayüzünü sadeleştirir, modern ve profesyonel bir görünüm verir
 // @match        https://astra.anadolusigorta.com.tr/*
 // @run-at       document-start
@@ -2001,7 +2001,7 @@
 
     // ---- SBM OTO: kutunun en altında yanıp sönen düğme + Değer alanlarını otomatik doldur ----
     const SBM_KOD = '9d21cf41f7ee94e5380a2e678dba9050';   // #selectPQValueCode_2129 alanına yazılır
-    const SBM_DEGER = '9999';                              // #inputPQValue_1671 alanı boşsa kendisi gelir
+    const SBM_DEGER = '99999';                              // #inputPQValue_1671 alanı boşsa kendisi gelir
     function yazDeger(el, v) {
         try {
             const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
@@ -2062,6 +2062,18 @@
         }
     }
 
+
+    // ---- İLERİ düğmesi (#policyBenefitSubmitBtn): "İLERİ HOCAM 🐱" + farklı renk ----
+    // Yalnız görünüm (CSS): düğmenin metni/onclick'i aynı kalır, böylece "İleri"yi metinden bulan kodlar (SBM OTO, diğer eklentiler) bozulmaz.
+    (function ileriHocamCss() {
+        if (document.getElementById('astra-ileri-css')) return;
+        const st = document.createElement('style'); st.id = 'astra-ileri-css';
+        st.textContent =
+            '#policyBenefitSubmitBtn{background:linear-gradient(135deg,#7c3aed,#db2777)!important;border-color:#7c3aed!important;color:#fff!important;font-weight:700!important;letter-spacing:.3px;box-shadow:0 2px 8px rgba(124,58,237,.45);}' +
+            '#policyBenefitSubmitBtn::after{content:" HOCAM \\1F431";}' +
+            '#policyBenefitSubmitBtn:hover,#policyBenefitSubmitBtn:focus{filter:brightness(1.12);color:#fff!important;}';
+        (document.head || document.documentElement).appendChild(st);
+    })();
 
     // ---- Astra'nın ana sayfaya eklediği "Son İşlem Yapılan Poliçeler / Teklifler" kutuları ----
     // Varsayılan GİZLİ (eski ve yeni temada). Sağ kenardaki 🐱 düğmesi: basınca kutuları o an gösterir/gizler;
