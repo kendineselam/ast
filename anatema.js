@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Astr
 // @namespace    astra-sade-tema
-// @version      5.6
+// @version      5.7
 // @description  Anadolu Sigorta Astra arayüzünü sadeleştirir, modern ve profesyonel bir görünüm verir
 // @match        https://astra.anadolusigorta.com.tr/*
 // @run-at       document-start
@@ -2002,7 +2002,7 @@
     // ---- ÇALIŞTIĞI KURUM arama kutusu: 1-2 harfte arama yok; 3+ harfte, yazmayı bırakınca (BEKLE ms) tek arama. Açılıştaki liste değişmez ----
     // Astra'nın arama koduna, listeye ve arama kelimesine DOKUNMAZ; yalnız kutuya yazarken select2'ye giden "input/keyup" bildirimini geciktirir.
     (function kurumGecikme() {
-        const ID = 'selectPQValueCode_217', BEKLE = 450, MIN_HARF = 3;
+        const ID = 'selectPQValueCode_217', BEKLE = 1500, MIN_HARF = 3;
         let tm = 0, gec = false;
         const nav = k => /^(Enter|Tab|Escape|ArrowUp|ArrowDown|ArrowLeft|ArrowRight|Shift|Control|Alt|Meta|Home|End|PageUp|PageDown|CapsLock)$/.test(k);
         function buKutu(el) {
