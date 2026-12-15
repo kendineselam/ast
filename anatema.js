@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Astr
 // @namespace    astra-sade-tema
-// @version      5.4
+// @version      5.6
 // @description  Anadolu Sigorta Astra arayüzünü sadeleştirir, modern ve profesyonel bir görünüm verir
 // @match        https://astra.anadolusigorta.com.tr/*
 // @run-at       document-start
@@ -1999,29 +1999,34 @@
         document.body.appendChild(w);
     }
 
-    // ---- ÇALIŞTIĞI KURUM arama kutusu: her harfte değil, yazmayı bırakınca (BEKLE ms) tek arama ----
+    // ---- ÇALIŞTIĞI KURUM arama kutusu: 1-2 harfte arama yok; 3+ harfte, yazmayı bırakınca (BEKLE ms) tek arama. Açılıştaki liste değişmez ----
     // Astra'nın arama koduna, listeye ve arama kelimesine DOKUNMAZ; yalnız kutuya yazarken select2'ye giden "input/keyup" bildirimini geciktirir.
     (function kurumGecikme() {
-        const ID = 'selectPQValueCode_217', BEKLE = 450;
+        const ID = 'selectPQValueCode_217', BEKLE = 450, MIN_HARF = 3;
         let tm = 0, gec = false;
         const nav = k => /^(Enter|Tab|Escape|ArrowUp|ArrowDown|ArrowLeft|ArrowRight|Shift|Control|Alt|Meta|Home|End|PageUp|PageDown|CapsLock)$/.test(k);
-        function tut(e) {
-            const el = e.target;
-            if (gec || !el || !el.classList || !el.classList.contains('select2-search__field')) return;
-            if (!el.closest('.select2-container--open, .select2-dropdown') ) return;
+        function buKutu(el) {
+            if (!el || !el.classList || !el.classList.contains('select2-search__field')) return false;
+            if (el.getAttribute('aria-controls') === 'select2-' + ID + '-results') return true;       // kesin işaret (Astra'dan yakalanan HTML)
             const sel = document.getElementById(ID);
             const inst = window.jQuery && sel && window.jQuery(sel).data('select2');
-            if (!inst || !inst.$dropdown || !inst.$dropdown[0] || !inst.$dropdown[0].contains(el)) return;   // yalnız bu kutunun arama alanı
+            return !!(inst && inst.$dropdown && inst.$dropdown[0] && inst.$dropdown[0].contains(el));  // yedek yol
+        }
+        function tut(e) {
+            const el = e.target;
+            if (gec || !buKutu(el)) return;
             if (e.type === 'keyup' && nav(e.key)) return;                                                    // ok/Enter/Esc normal çalışsın
             e.stopImmediatePropagation();
             clearTimeout(tm);
             tm = setTimeout(() => {
+                const n = String(el.value || '').trim().length;
+                if (n > 0 && n < MIN_HARF) return;   // 1-2 harf: arama yapma (listedeki hastaneler olduğu gibi kalır)
                 gec = true;
                 try { el.dispatchEvent(new Event('input', { bubbles: true })); } finally { gec = false; }
             }, BEKLE);
         }
-        document.addEventListener('input', tut, true);
-        document.addEventListener('keyup', tut, true);
+        window.addEventListener('input', tut, true);
+        window.addEventListener('keyup', tut, true);
     })();
 
     // ---- SBM OTO: kutunun en altında yanıp sönen düğme + Değer alanlarını otomatik doldur ----
