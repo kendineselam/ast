@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Astr
 // @namespace    astra-sade-tema
-// @version      6.5
+// @version      6.7
 // @description  Anadolu Sigorta Astra arayüzünü sadeleştirir, modern ve profesyonel bir görünüm verir
 // @match        https://astra.anadolusigorta.com.tr/*
 // @run-at       document-start
@@ -2147,12 +2147,12 @@
         }
         function uzmanlikDugme(sel) {
             if (sel.__uaDgm) return; sel.__uaDgm = 1;
-            const td = sel.closest('td') || sel.parentNode; if (!td) return;
-            const kutu = document.createElement('div'); kutu.style.cssText = 'margin-top:6px;display:flex;gap:6px;align-items:center;flex-wrap:wrap;';
-            const not = document.createElement('span'); not.style.cssText = 'font-size:11px;color:#0f766e;';
+            const tr = sel.closest('tr'); const td = (tr && tr.querySelector('.col-question-name')) || sel.closest('td') || sel.parentNode; if (!td) return;   // sol taraf: etiket (UZMANLIK ALANI) hücresi
+            const kutu = document.createElement('div'); kutu.style.cssText = 'float:left;display:flex;gap:4px;align-items:center;flex-wrap:wrap;max-width:150px;margin:0 8px 0 0;';
+            const not = document.createElement('span'); not.style.cssText = 'font-size:11px;color:#0f766e;width:100%;text-align:left;font-weight:normal;line-height:1.2;';
             const yap = (ad, kod) => {
                 const b = document.createElement('button'); b.type = 'button'; b.textContent = ad;
-                b.style.cssText = 'background:#0d9488;border:1px solid #0f766e;color:#fff;font-weight:600;font-size:12px;padding:3px 12px;border-radius:3px;cursor:pointer;';
+                b.style.cssText = 'background:#0d9488;border:1px solid #0f766e;color:#fff;font-weight:600;font-size:12px;padding:3px 9px;border-radius:3px;cursor:pointer;';
                 b.onclick = e => {
                     e.preventDefault(); e.stopPropagation();
                     const u = document.getElementById(ID); if (!u) { not.textContent = 'ÜRÜN ADI kutusu bulunamadı'; return; }
@@ -2162,7 +2162,7 @@
                 return b;
             };
             kutu.appendChild(yap('TIBBİ', '439')); kutu.appendChild(yap('HEKİM', '429')); kutu.appendChild(not);
-            td.appendChild(kutu);
+            td.insertBefore(kutu, td.firstChild);   // etiketin SOLUNA
         }
         const tara = () => { const s = document.getElementById(ID); if (s) dene(s); const u = document.getElementById('selectPQValueCode_64912'); if (u) uzmanlikDugme(u); };
         new MutationObserver(tara).observe(document.documentElement, { childList: true, subtree: true });
