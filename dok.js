@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         WhatsApp Özetle (Doktor Bilgi Okuyucu köprüsü)
 // @namespace    http://tampermonkey.net/
-// @version      5.5
+// @version      5.6
 // @description  WhatsApp Web: PDF / resim mesajına sağ tık > "Özetle". Doktor Bilgi Okuyucu gömülü; arka planda otomatik açılır, özet WhatsApp'ın içinde çıkar.
 // @author       Yasinjo Remix
 // @match        https://web.whatsapp.com/*
@@ -517,6 +517,20 @@
             return true;
         } catch (e) { return false; }
     }
+    // Metin katmanı olan PDF (e-Devlet "Doktor Bilgi Bankası"): pdf.js parçalarını kelimelere bölüp aynı tablo okuyucusuna verir
+    function dbbItemsToWl(items) {
+        const words = [];
+        (items || []).forEach(it => {
+            const s = it.str; if (!s || !it.transform) return;
+            const x = it.transform[4], yb = -it.transform[5], h = Math.abs(it.transform[3]) || it.height || 10, w = it.width || 0, n = s.length;
+            const re = /\S+/g; let m;
+            while ((m = re.exec(s))) {
+                const a = x + (n ? w * m.index / n : 0), b = x + (n ? w * (m.index + m[0].length) / n : w);
+                words.push({ text: m[0], conf: null, x0: a, x1: b, y0: yb - h, y1: yb });
+            }
+        });
+        return [{ words: words }];
+    }
     async function readPdf(E, f, doc, onStatus) {
         if (typeof pdfjsLib === 'undefined') throw new Error('PDF kütüphanesi yüklenemedi');
         try { pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js'; } catch (e) {}
@@ -540,6 +554,10 @@
                 if (T) { E.mergeCands(merged.person, T.person); merged.edus.length = 0; merged.edus.push(T.edu); }
             }
         } catch (e) { /* özel biçim okunamazsa genel okuma yeter */ }
+        try {   // e-Devlet "Doktor Bilgi Bankası" sayfası: kişisel + eğitim tablosunu konumlara göre oku
+            const allText2 = pagesLines.map(pl => pl.map(l => l.text).join('\n')).join('\n');
+            if (pageItems.length) dbbApply(E, doc, allText2, dbbItemsToWl(pageItems[0]), merged);
+        } catch (e) { /* okunamazsa genel okuma yeter */ }
         const sl = E.pdfSertList(pagesLines);
         if (sl && sl.length) merged.sert = 'Sertifikalı eğitim: ' + sl.join('; ');
         if (textItems < 20) { await readScannedPdf(E, pdf, doc, onStatus || (() => {})); return; }   // taranmış PDF: sayfayı resme çevirip OCR
