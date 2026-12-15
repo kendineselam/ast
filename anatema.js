@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Astr
 // @namespace    astra-sade-tema
-// @version      5.1
+// @version      5.2
 // @description  Anadolu Sigorta Astra arayüzünü sadeleştirir, modern ve profesyonel bir görünüm verir
 // @match        https://astra.anadolusigorta.com.tr/*
 // @run-at       document-start
@@ -2034,20 +2034,11 @@
                         const t = String((params && params.term) || '').trim();
                         clearTimeout(zamanlayici);
                         if (t.length < MIN_HARF) { cb({ results: [{ id: '', text: 'En az ' + MIN_HARF + ' harf yaz...', disabled: true }] }); return; }
-                        const k = norm(t);
+                        const k = t;
                         if (onbellek[k]) { cb(onbellek[k]); return; }
                         zamanlayici = setTimeout(() => {
-                            // sunucu büyük harf + Türkçe İ ile arıyor: "sivas" -> "SİVAS". Sonuç yoksa I/İ karışıklığına karşı bir kez de öteki yazımla dene.
-                            const ara = (kelime, son) => {
-                                const pr = Object.assign({}, params, { term: kelime });
-                                orijinal(pr, function (veri) {
-                                    const var_ = veri && veri.results && veri.results.length;
-                                    if (!var_ && !son && /[Iİ]/.test(kelime)) { ara(kelime.replace(/İ/g, '\u0001').replace(/I/g, 'İ').replace(/\u0001/g, 'I'), true); return; }
-                                    if (var_) onbellek[k] = veri;
-                                    cb(veri);
-                                });
-                            };
-                            ara(t.toLocaleUpperCase('tr'), false);
+                            // arama kelimesine DOKUNMA: sunucuya yazdığın gibi gider (orijinal davranış)
+                            orijinal(params, function (veri) { if (veri && veri.results && veri.results.length) onbellek[k] = veri; cb(veri); });
                         }, BEKLE);
                     };
                     return;
