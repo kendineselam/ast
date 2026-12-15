@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Astr
 // @namespace    astra-sade-tema
-// @version      8.6
+// @version      8.8
 // @description  Anadolu Sigorta Astra arayüzünü sadeleştirir, modern ve profesyonel bir görünüm verir
 // @match        https://astra.anadolusigorta.com.tr/*
 // @run-at       document-start
@@ -2344,8 +2344,17 @@
             p.innerHTML = '<div class="ap-yap"><div class="ap-ic">📋</div><div class="ap-tx"><b>Doktor bilgisini yapıştır, hepsi kendiliğinden dolsun</b><textarea id="ap-yapistir" placeholder="WhatsApp\'tan gelen metni / Özetle sonucunu buraya yapıştır (Ctrl+V)"></textarea></div><button type="button" id="ap-doldur">⚡ DOLDUR</button></div>';
             kutu.insertBefore(p, kutu.firstChild);
             const ta = p.querySelector('#ap-yapistir'), bt = p.querySelector('#ap-doldur');
+            panoAl = () => {
+                if (ta.value.trim() && ta.value !== sonPano) return Promise.resolve(false);   // kendi yazdığına dokunma
+                try { if (!navigator.clipboard || !navigator.clipboard.readText) return Promise.resolve(false); } catch (e) { return Promise.resolve(false); }
+                return navigator.clipboard.readText().then(t => {
+                    if (t && t !== sonPano && /(tescil|diploma)\s*no/.test(A(t))) { ta.value = t; sonPano = t; return true; }
+                    return false;
+                }, () => false);
+            };
             ta.addEventListener('paste', () => setTimeout(() => bt.click(), 60));
-            bt.addEventListener('click', e => { e.preventDefault(); const n = doldur(ta.value); bt.textContent = n ? '✔ ' + n + ' alan' : '✖ bulunamadı'; setTimeout(() => { bt.textContent = '⚡ DOLDUR'; }, 1500); });
+            setTimeout(() => { try { otoPano(); } catch (e) {} }, 50);
+            bt.addEventListener('click', e => { e.preventDefault(); if (bt.__calis) return; bt.__calis = 1; bt.textContent = '\u2026'; const son = () => { bt.textContent = '\u26A1 DOLDUR'; bt.__calis = 0; }; (panoAl ? panoAl() : Promise.resolve(false)).then(() => doldur(ta.value)).then(r => { bt.textContent = r.n ? '\u2714 ' + r.n + ' alan' : !r.ks ? '\u2716 metinde yok' : !r.bul ? '\u2716 kutu bulunamadı' : !r.hedef ? '\u2714 hepsi dolu' : '\u2716 yazılamadı'; setTimeout(son, 1500); }, son); });
         }
         function ayikla(metin) {
             const m = A(metin), o = {}; let r;
@@ -2355,21 +2364,53 @@
             r = /mezuniyet[^\n\d]*(?:\d{1,2}[.\/\-]\d{1,2}[.\/\-])?(\d{4})/.exec(m); if (r) o['mezuniyet yili'] = r[1];
             return o;
         }
+        const girdi = tr => tr.querySelector('input:not([type=hidden]):not([type=radio]):not([type=checkbox]):not(.select2-search__field)');
+        const sade = v => String(v || '').replace(/\D/g, '');
+        const oku = tr => { const i = girdi(tr); return i ? i.value : ''; };
+        const bekle = ms => new Promise(r => setTimeout(r, ms));
         function yaz(tr, v) {
-            const i = tr.querySelector('input:not([type=hidden]):not([type=radio]):not([type=checkbox]):not(.select2-search__field)');
-            if (!i || i.disabled) return false;
-            try { i.focus(); } catch (e) {}
-            Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(i, v);
-            ['input', 'keyup', 'change'].forEach(n => i.dispatchEvent(new Event(n, { bubbles: true })));
+            const i = girdi(tr); if (!i || i.disabled) return false;
+            let ok = false;
+            try { i.focus(); i.select(); ok = document.execCommand('insertText', false, v); } catch (e) {}   // klavyeden yazılmış gibi (maske/olaylar çalışsın)
+            if (!ok || i.value !== v) {
+                Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(i, v);
+                ['input', 'keyup'].forEach(n => i.dispatchEvent(new Event(n, { bubbles: true })));
+            }
+            i.dispatchEvent(new Event('change', { bubbles: true }));
             try { if (window.jQuery) window.jQuery(i).trigger('change').trigger('blur'); } catch (e) {}
             try { i.blur(); } catch (e) {}
             return true;
         }
-        function doldur(metin) {
-            const o = ayikla(metin); let n = 0;
-            satirlar().forEach(tr => { const k = etiket(tr); if (k && o[k] != null && yaz(tr, o[k])) n++; });
-            return n;
+        // Astra her değişiklikte formu sunucuyla senkronlayıp yeniden çizebilir: alanları sırayla, her birinden sonra bekleyerek yazar;
+        // sonunda tekrar kontrol eder, boş kalanı yeniden dener.
+        const satirBul = k => satirlar().find(t => etiket(t) === k);
+        const tamam = (k, v) => { const tr = satirBul(k); return !!tr && sade(oku(tr)) === sade(v); };
+        async function doldur(metin) {
+            const o0 = ayikla(metin), o = {}, keys0 = Object.keys(o0); let bul = 0, dolu0 = 0;
+            const bos = v => !/[0-9A-Za-zÇĞİÖŞÜçğıöşü]/.test(v || '');
+            keys0.forEach(k => { const tr = satirBul(k); if (!tr) return; bul++; if (bos(oku(tr))) o[k] = o0[k]; else dolu0++; });   // dolu olana dokunmaz
+            const keys = Object.keys(o);
+            console.info('[ASTRA-DOLDUR] okunan:', o, '| bulunan kutu:', bul);
+            for (let tur = 0; tur < 4; tur++) {
+                let eksik = 0;
+                for (const k of keys) {
+                    if (tamam(k, o[k])) continue;
+                    const tr = satirBul(k); if (!tr) continue;
+                    eksik++; yaz(tr, o[k]); await bekle(700);
+                }
+                if (!eksik) break;
+            }
+            await bekle(900);
+            const n = keys.filter(k => tamam(k, o[k])).length;
+            console.info('[ASTRA-DOLDUR] dolan:', n);
+            return { n, ks: keys0.length, bul, dolu: dolu0, hedef: keys.length };
         }
+        let panoAl = null, sonPano = '';
+        const otoPano = () => {   // pano izni verilmişse, Astra sekmesine dönünce WhatsApp'tan gelen özeti kutuya alır
+            if (!panoAl || document.visibilityState === 'hidden') return;
+            try { navigator.permissions.query({ name: 'clipboard-read' }).then(r => { if (r.state === 'granted') panoAl(); }, () => {}); } catch (e) {}
+        };
+        window.addEventListener('focus', otoPano); document.addEventListener('visibilitychange', otoPano);
         let zaman = 0;
         const guncelle = () => { clearTimeout(zaman); zaman = setTimeout(() => { if (tablo()) panelYap(); }, 150); };
         new MutationObserver(guncelle).observe(document.documentElement, { childList: true, subtree: true });

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         WhatsApp Özetle (Doktor Bilgi Okuyucu köprüsü)
 // @namespace    http://tampermonkey.net/
-// @version      5.2
+// @version      5.3
 // @description  WhatsApp Web: PDF / resim mesajına sağ tık > "Özetle". Doktor Bilgi Okuyucu gömülü; arka planda otomatik açılır, özet WhatsApp'ın içinde çıkar.
 // @author       Yasinjo Remix
 // @match        https://web.whatsapp.com/*
@@ -1158,6 +1158,8 @@
                     'Okunamayan dosyalar:\n' + res.errors.map(e => '• ' + e.name + ': ' + e.msg).join('\n')));
             }
             lastText = persons.map(summaryText).join('\n\n');
+            // Astra'daki "yapıştır" kutusu panodan okusun diye özeti sessizce panoya koyar (odağı almaz; izin yoksa sessizce geçer)
+            if (lastText) { try { if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(lastText).catch(function () {}); } catch (e) {} }
             const bs = [];
             if (lastText) bs.push(btn('Hepsini kopyala', '#6c5ce7', () => copy(lastText, () => setStatus('✅ Özet panoya kopyalandı', '#4cd98a'))));
             setFoot(bs, '⚠ işaretli satırlar OCR emin değil: görselle karşılaştır. Satıra tıklayınca kopyalar.');
