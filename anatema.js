@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Astr
 // @namespace    astra-sade-tema
-// @version      8.0
+// @version      8.1
 // @description  Anadolu Sigorta Astra arayüzünü sadeleştirir, modern ve profesyonel bir görünüm verir
 // @match        https://astra.anadolusigorta.com.tr/*
 // @run-at       document-start
@@ -2254,9 +2254,9 @@
         if (!document.getElementById('astra-sbm-css')) {
             const st = document.createElement('style'); st.id = 'astra-sbm-css';
             st.textContent =
-                '@keyframes astraSbm{0%,100%{box-shadow:0 3px 10px rgba(185,28,28,.35),0 0 0 0 rgba(239,68,68,.40);filter:brightness(1);}50%{box-shadow:0 3px 10px rgba(185,28,28,.35),0 0 0 8px rgba(239,68,68,0);filter:brightness(.93);}}' +
-                '#astra-sbm-oto{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;margin:12px 0 4px;padding:12px 16px;border:1px solid #991b1b;border-radius:10px;background:linear-gradient(180deg,#ef4444,#dc2626 55%,#b91c1c);color:#fff;font:700 14px Segoe UI,system-ui,Arial,sans-serif;letter-spacing:.9px;text-shadow:0 1px 1px rgba(0,0,0,.25);cursor:pointer;animation:astraSbm 2.2s ease-in-out infinite;transition:transform .12s;}' +
-                '#astra-sbm-oto[data-done="1"]{animation:none;border-color:#15803d;background:linear-gradient(180deg,#22c55e,#16a34a 55%,#15803d);box-shadow:0 3px 10px rgba(22,163,74,.35);}' +
+                '@keyframes astraSbm{0%,100%{box-shadow:0 4px 12px rgba(127,29,29,.35),0 0 0 0 rgba(190,18,60,.45);filter:brightness(1);}50%{box-shadow:0 4px 12px rgba(127,29,29,.35),0 0 0 9px rgba(190,18,60,0);filter:brightness(.9);}}' +
+                '#astra-sbm-oto{display:flex;align-items:center;justify-content:center;gap:9px;width:100%;margin:12px 0 4px;padding:12px 16px;border:1px solid #6b0f1a;border-radius:12px;background:linear-gradient(180deg,#b91c3c 0%,#9f1239 45%,#7f1226 100%);color:#fff;font:800 14px Segoe UI,system-ui,Arial,sans-serif;letter-spacing:1.2px;text-shadow:0 1px 2px rgba(0,0,0,.35);cursor:pointer;box-shadow:inset 0 1px 0 rgba(255,255,255,.22),0 4px 12px rgba(127,29,29,.35);animation:astraSbm 2.4s ease-in-out infinite;transition:transform .12s;}' +
+                '#astra-sbm-oto[data-done="1"]{animation:none;border-color:#166534;background:linear-gradient(180deg,#22c55e,#16a34a 55%,#15803d);box-shadow:inset 0 1px 0 rgba(255,255,255,.25),0 4px 12px rgba(22,163,74,.35);}' +
                 '#astra-sbm-oto:hover{transform:translateY(-1px);}' +
                 '#astra-sbm-oto:active{transform:translateY(0);}';
             document.head.appendChild(st);
@@ -2291,8 +2291,13 @@
         if (document.getElementById('astra-ileri-css')) return;
         const st = document.createElement('style'); st.id = 'astra-ileri-css';
         st.textContent =
-            '#mainInfoPolicySubmitBtn,#policyBenefitTeminatSubmitBtn{background:linear-gradient(180deg,#14b8a6,#0d9488 60%,#0f766e)!important;border:1px solid #0f766e!important;border-radius:8px!important;color:#fff!important;font-weight:700!important;letter-spacing:.5px!important;text-shadow:0 1px 1px rgba(0,0,0,.2)!important;box-shadow:0 2px 8px rgba(13,148,136,.35)!important;transition:transform .12s,box-shadow .12s,filter .12s!important;}' +
-            '#mainInfoPolicySubmitBtn:hover,#mainInfoPolicySubmitBtn:focus,#policyBenefitTeminatSubmitBtn:hover,#policyBenefitTeminatSubmitBtn:focus{filter:brightness(1.08)!important;transform:translateY(-1px)!important;box-shadow:0 4px 12px rgba(13,148,136,.45)!important;color:#fff!important;}' +
+            '#mainInfoPolicySubmitBtn,#policyBenefitTeminatSubmitBtn{position:relative!important;overflow:hidden!important;background:linear-gradient(180deg,#2dd4bf 0%,#0d9488 50%,#0f766e 100%)!important;border:1px solid #0b5f58!important;border-radius:999px!important;padding-left:16px!important;padding-right:18px!important;color:#fff!important;font-weight:800!important;letter-spacing:.7px!important;text-shadow:0 1px 1px rgba(0,0,0,.25)!important;box-shadow:inset 0 1px 0 rgba(255,255,255,.4),0 3px 10px rgba(13,148,136,.4)!important;transition:transform .12s,box-shadow .12s,filter .12s!important;}' +
+            '#mainInfoPolicySubmitBtn::before,#policyBenefitTeminatSubmitBtn::before{content:"";position:absolute;top:0;left:-70%;width:45%;height:100%;background:linear-gradient(100deg,transparent,rgba(255,255,255,.5),transparent);transform:skewX(-20deg);pointer-events:none;}' +
+            '#mainInfoPolicySubmitBtn:hover::before,#policyBenefitTeminatSubmitBtn:hover::before{left:130%;transition:left .55s ease;}' +
+            '#mainInfoPolicySubmitBtn>i,#policyBenefitTeminatSubmitBtn>i{transition:transform .15s;}' +
+            '#mainInfoPolicySubmitBtn:hover>i,#policyBenefitTeminatSubmitBtn:hover>i{transform:translateX(3px);}' +
+            '#mainInfoPolicySubmitBtn:hover,#mainInfoPolicySubmitBtn:focus,#policyBenefitTeminatSubmitBtn:hover,#policyBenefitTeminatSubmitBtn:focus{filter:brightness(1.07)!important;transform:translateY(-1px)!important;box-shadow:inset 0 1px 0 rgba(255,255,255,.4),0 6px 14px rgba(13,148,136,.5)!important;color:#fff!important;}' +
+            '#mainInfoPolicySubmitBtn:active,#policyBenefitTeminatSubmitBtn:active{transform:translateY(0)!important;}' +
             '#mainInfoPolicySubmitBtn{font-size:0!important;}' +
             '#mainInfoPolicySubmitBtn>i{font-size:12px!important;}' +
             '#mainInfoPolicySubmitBtn::after{content:" HADİ İLERİ GİT";font-size:12px;}' +
