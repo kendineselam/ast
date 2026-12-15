@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Astr
 // @namespace    astra-sade-tema
-// @version      7.7
+// @version      8.0
 // @description  Anadolu Sigorta Astra arayüzünü sadeleştirir, modern ve profesyonel bir görünüm verir
 // @match        https://astra.anadolusigorta.com.tr/*
 // @run-at       document-start
@@ -710,6 +710,9 @@
     // =====================================================================
     const API_URL = 'https://astra-api.anadolusigorta.com.tr/WebInsurance.API/payment/afsDocumentList';
     let lastApi = null;   // sitenin kendi API isteğinden öğrenilen başlıklar / alanlar
+    let curRenResp = '';  // yanıttan okunan gerçek yenileme no
+    let curRen = '';      // (istek kutusundaki) yenileme no (2025 poliçesi = 0, 2026 yenilemesi = 1 ...): makbuzu doğru yıldan almak için
+    const renSite = {};   // sitenin kendi makbuz isteğinden öğrenilen { poliçeNo: yenilemeNo }
     let curPol = '', curTyp = '', curTek = '';   // en son sorgulanan poliçe (istek gövdesinden); sayfa etiketleri sıfırlansa da kalır
     let lastAuth = '';    // sitenin API isteklerinden öğrenilen authorization başlığı
     let pending = 0;      // devam eden istek sayısı (geçişten önce sitenin işi bitsin)
@@ -780,7 +783,9 @@
                 const params = {};
                 if (typeof b === 'string') new URLSearchParams(b).forEach((v, k) => { params[k] = v; });
                 lastApi = { headers: Object.assign({}, this.__ah), params };
+                if (/afsDocumentList/i.test(String(this.__am[1])) && params.policyNumber && params.renewalNumber != null) renSite[String(params.policyNumber).trim()] = String(params.renewalNumber).trim();
                 if (/GetPolicViewData/i.test(String(this.__am[1]))) {
+                    curRen = String(params['POLICE_GORUNTULEME_SORGU[YENILEME_NO]'] || '').trim(); curRenResp = '';
                     curPol = (params['POLICE_GORUNTULEME_SORGU[POLICE_NO]'] || '').trim();
                     curTyp = params['POLICE_GORUNTULEME_SORGU[ARAMA_TIPI]'] || '';
                     curTek = (params['POLICE_GORUNTULEME_SORGU[TEKLIF_NO]'] || '').trim();
@@ -797,6 +802,22 @@
                         const ab = j && j.Data && j.Data.Anabilgiler;
                         const pn0 = ab && ab.PoliceNo != null ? String(ab.PoliceNo).trim() : '';
                         if (pn0 && pn0 !== '0' && pn0 !== '-') curPol = pn0;   // yalnız geçerliyse üzerine yaz
+                        if (ab && typeof ab === 'object') {   // yanıttaki gerçek yenileme no (arama kutusunda 0 kalmış olsa bile)
+                            const yk = Object.keys(ab).find(k => /yenileme/i.test(k) && /^\d{1,2}$/.test(String(ab[k]).trim()));
+                            if (yk) curRenResp = String(ab[yk]).trim();
+                        }
+                        // asıl yapı: Data.POLICE_GORUNTULEME_SONUC.SoruBilgileri[] içinde soru_ad = "Yenileme No"
+                        const sb = j && j.Data && j.Data.POLICE_GORUNTULEME_SONUC && j.Data.POLICE_GORUNTULEME_SONUC.SoruBilgileri;
+                        if (Array.isArray(sb)) {
+                            const f = t => String(t || '').normalize('NFD').replace(/\p{M}/gu, '').replace(/ı/g, 'i').toLowerCase().replace(/\s+/g, ' ').trim();
+                            const it = sb.find(x => x && f(x.soru_ad) === 'yenileme no');
+                            if (it) {
+                                const ks = Object.keys(it).filter(k => !/^soru_/i.test(k) && /^\d{1,2}$/.test(String(it[k]).trim()));
+                                const pk = ks.find(k => /deger|cevap|value|yanit|icerik/i.test(k)) || (ks.length === 1 ? ks[0] : '');
+                                if (pk) curRenResp = String(it[pk]).trim();
+                                try { console.info('[ASTRA-MAKBUZ] yenileme no:', curRenResp || '(okunamadı)', Object.keys(it).join(',')); } catch (e) {}
+                            }
+                        }
                     } catch (e) { /* yanıt okunamadı: istekteki değer kalır */ }
                     if (curPol) { const pn = curPol; setTimeout(() => onceden(pn), 0); }
                 }
@@ -1510,7 +1531,23 @@
     const txtOf = el => ((el && el.textContent) || '').trim();
     const labelPol = () => { const p = txtOf(document.getElementById('lbl_PoliceNo')); return (p && p !== '-') ? p : ''; };
     const polNo = () => labelPol() || curPol;
-    const policySig = () => curPol || curTek || labelPol() || txtOf(document.getElementById('lbl_TeklifNo'));
+    // Ekrandaki "Yenileme No" alanı (etiketin yanındaki değer)
+    function domRen() {
+        try {
+            const f = t => String(t || '').normalize('NFD').replace(/\p{M}/gu, '').replace(/ı/g, 'i').toLowerCase().replace(/\s+/g, ' ').trim();
+            const lb = Array.from(document.querySelectorAll('label')).find(l => f(l.textContent) === 'yenileme no' && l.offsetParent !== null);
+            const g = lb && (lb.closest('.form-group') || lb.parentElement);
+            if (!g) return '';
+            for (const e of g.querySelectorAll('input,p,span,div')) {
+                if (e === lb || lb.contains(e)) continue;
+                const v = String(e.value != null && e.tagName === 'INPUT' ? e.value : e.children.length ? '' : e.textContent).trim();
+                if (/^\d{1,2}$/.test(v)) return v;
+            }
+        } catch (e) {}
+        return '';
+    }
+    function renNow(pol) { return (pol && renSite[pol]) || curRenResp || domRen() || curRen || '0'; }
+    const policySig = () => { const b = curPol || curTek || labelPol() || txtOf(document.getElementById('lbl_TeklifNo')); const r = curPol ? renNow(curPol) : '0'; return (curPol && r !== '0') ? b + '/' + r : b; };
     const pathKey = href => { try { return new URL(href).pathname; } catch (e) { return href; } };
     const visible = el => !!(el && el.offsetParent !== null);
 
@@ -1692,14 +1729,16 @@
     // Makbuz listesini API'den getir (poliçe no -> satırlar). Sonuç poliçe bazında hatırlanır.
     const makbuzOnbellek = {};   // { policeNo: { rows, t } }
     const makbuzIstek = {};      // devam eden istekler (aynı poliçe için tek istek)
-    function fetchMakbuzRows(pol) {
-        if (makbuzOnbellek[pol] && Date.now() - makbuzOnbellek[pol].t < 20 * 3600 * 1000) return Promise.resolve(makbuzOnbellek[pol].rows);
-        if (makbuzIstek[pol]) return makbuzIstek[pol];
+    function fetchMakbuzRows(pol0) {
+        const ren = renNow(pol0), pol = pol0;
+        const ck = pol0 + '|' + ren;   // aynı poliçe no'nun farklı yılları (yenileme) karışmasın
+        if (makbuzOnbellek[ck] && Date.now() - makbuzOnbellek[ck].t < 20 * 3600 * 1000) return Promise.resolve(makbuzOnbellek[ck].rows);
+        if (makbuzIstek[ck]) return makbuzIstek[ck];
         let agent = (lastApi && lastApi.params && lastApi.params.agentCode) || '';
         try { agent = agent || localStorage.getItem('astraAgentCode') || ''; } catch (e) {}
         agent = agent || userAgentCode();
         if (!pol || !agent || !lastAuth) { dbg('API yolu için eksik: poliçe=' + !!pol + ' acente=' + !!agent + ' token=' + !!lastAuth); return Promise.resolve(null); }
-        const body = new URLSearchParams({ agentCode: agent, policyNumber: pol, renewalNumber: '0', endorsementNumber: '' }).toString();
+        const body = new URLSearchParams({ agentCode: agent, policyNumber: pol, renewalNumber: ren, endorsementNumber: '' }).toString();
         const p = origFetch.call(window, API_URL, {
             method: 'POST',
             headers: { 'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8', 'Accept': '*/*', 'authorization': lastAuth,
@@ -1710,12 +1749,12 @@
               if (!j) return null;
               const list = ((j && j.DocumentResponseType) || {}).collectionDocumentDetailList || [];
               const rows = list.filter(x => x && x.documentLink).map(x => ({ title: x.documentType || 'Tahsilat Makbuzu', url: String(x.documentLink).replace(/&amp;/g, '&') }));
-              makbuzOnbellek[pol] = { rows, t: Date.now() };
+              makbuzOnbellek[ck] = { rows, t: Date.now() };
               return rows;
           })
           .catch(e => { dbg('API hatası', String(e)); return null; })
-          .then(v => { delete makbuzIstek[pol]; return v; });
-        makbuzIstek[pol] = p;
+          .then(v => { delete makbuzIstek[ck]; return v; });
+        makbuzIstek[ck] = p;
         return p;
     }
 
@@ -2208,13 +2247,17 @@
         const body = area && area.parentElement;
         let b = document.getElementById('astra-sbm-oto');
         if (!body) { if (b) b.remove(); return; }
+        // Teminat/prim sayfasında (fiyat tablosu açıkken, soru tablosu yokken) SBM OTO görünmesin
+        const prem = document.querySelector('.benefitPremiumFrame'), soru = document.getElementById('productQuestionsTable');
+        if (prem && prem.offsetParent !== null && !(soru && soru.offsetParent !== null)) { if (b) b.style.display = 'none'; return; }
+        if (b) b.style.display = '';
         if (!document.getElementById('astra-sbm-css')) {
             const st = document.createElement('style'); st.id = 'astra-sbm-css';
             st.textContent =
-                '@keyframes astraSbm{0%,100%{box-shadow:0 4px 14px rgba(13,148,136,.40),0 0 0 0 rgba(13,148,136,.45);}50%{box-shadow:0 4px 14px rgba(13,148,136,.40),0 0 0 9px rgba(13,148,136,0);}}' +
-                '#astra-sbm-oto{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;margin:12px 0 4px;padding:12px 16px;border:0;border-radius:10px;background:linear-gradient(135deg,#14b8a6,#0d9488 55%,#0f766e);color:#fff;font:700 14px Segoe UI,system-ui,Arial,sans-serif;letter-spacing:.8px;cursor:pointer;box-shadow:0 4px 14px rgba(13,148,136,.40);animation:astraSbm 1.8s ease-out infinite;transition:transform .12s,filter .12s;}' +
-                '#astra-sbm-oto[data-done="1"]{animation:none;background:linear-gradient(135deg,#22c55e,#16a34a);box-shadow:0 4px 14px rgba(22,163,74,.35);}' +
-                '#astra-sbm-oto:hover{filter:brightness(1.08);transform:translateY(-1px);}' +
+                '@keyframes astraSbm{0%,100%{box-shadow:0 3px 10px rgba(185,28,28,.35),0 0 0 0 rgba(239,68,68,.40);filter:brightness(1);}50%{box-shadow:0 3px 10px rgba(185,28,28,.35),0 0 0 8px rgba(239,68,68,0);filter:brightness(.93);}}' +
+                '#astra-sbm-oto{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;margin:12px 0 4px;padding:12px 16px;border:1px solid #991b1b;border-radius:10px;background:linear-gradient(180deg,#ef4444,#dc2626 55%,#b91c1c);color:#fff;font:700 14px Segoe UI,system-ui,Arial,sans-serif;letter-spacing:.9px;text-shadow:0 1px 1px rgba(0,0,0,.25);cursor:pointer;animation:astraSbm 2.2s ease-in-out infinite;transition:transform .12s;}' +
+                '#astra-sbm-oto[data-done="1"]{animation:none;border-color:#15803d;background:linear-gradient(180deg,#22c55e,#16a34a 55%,#15803d);box-shadow:0 3px 10px rgba(22,163,74,.35);}' +
+                '#astra-sbm-oto:hover{transform:translateY(-1px);}' +
                 '#astra-sbm-oto:active{transform:translateY(0);}';
             document.head.appendChild(st);
         }
@@ -2248,8 +2291,8 @@
         if (document.getElementById('astra-ileri-css')) return;
         const st = document.createElement('style'); st.id = 'astra-ileri-css';
         st.textContent =
-            '#mainInfoPolicySubmitBtn,#policyBenefitTeminatSubmitBtn{background:#0d9488!important;border-color:#0f766e!important;color:#fff!important;font-weight:600!important;}' +
-            '#mainInfoPolicySubmitBtn:hover,#mainInfoPolicySubmitBtn:focus,#policyBenefitTeminatSubmitBtn:hover,#policyBenefitTeminatSubmitBtn:focus{background:#0f766e!important;color:#fff!important;}' +
+            '#mainInfoPolicySubmitBtn,#policyBenefitTeminatSubmitBtn{background:linear-gradient(180deg,#14b8a6,#0d9488 60%,#0f766e)!important;border:1px solid #0f766e!important;border-radius:8px!important;color:#fff!important;font-weight:700!important;letter-spacing:.5px!important;text-shadow:0 1px 1px rgba(0,0,0,.2)!important;box-shadow:0 2px 8px rgba(13,148,136,.35)!important;transition:transform .12s,box-shadow .12s,filter .12s!important;}' +
+            '#mainInfoPolicySubmitBtn:hover,#mainInfoPolicySubmitBtn:focus,#policyBenefitTeminatSubmitBtn:hover,#policyBenefitTeminatSubmitBtn:focus{filter:brightness(1.08)!important;transform:translateY(-1px)!important;box-shadow:0 4px 12px rgba(13,148,136,.45)!important;color:#fff!important;}' +
             '#mainInfoPolicySubmitBtn{font-size:0!important;}' +
             '#mainInfoPolicySubmitBtn>i{font-size:12px!important;}' +
             '#mainInfoPolicySubmitBtn::after{content:" HADİ İLERİ GİT";font-size:12px;}' +
