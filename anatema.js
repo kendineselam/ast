@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Astr
 // @namespace    astra-sade-tema
-// @version      11.4
+// @version      11.5
 // @description  Anadolu Sigorta Astra arayüzünü sadeleştirir, modern ve profesyonel bir görünüm verir
 // @match        https://astra.anadolusigorta.com.tr/*
 // @match        https://asenta.anadolusigorta.com.tr/*
@@ -2741,14 +2741,14 @@ if (/^asenta\./i.test(location.hostname)) {
         const st = document.createElement('style'); st.id = 'astra-eh-css';
         const E = '.question-row input[value=E].soruRadioButton:checked + label.soruRadioButton, .question-row label.soruRadioButton.astra-sec-e';
         const H = '.question-row input[value=H].soruRadioButton:checked + label.soruRadioButton, .question-row label.soruRadioButton.astra-sec-h';
+        const tik = L => L.split(', ').map(x => x + '::before').join(', ');
         st.textContent = [
             '.question-row input.soruRadioButton[type=radio]{position:absolute!important;opacity:0!important;width:1px!important;height:1px!important;margin:0!important;pointer-events:none!important;}',
-            '.question-row label.soruRadioButton{display:inline-flex!important;align-items:center;justify-content:center;min-width:64px;padding:4px 14px;margin:0!important;border:2px solid #cbd5e1;border-radius:999px;background:#f1f5f9;color:#475569!important;font-weight:800;font-size:12.5px;line-height:1.2;cursor:pointer;user-select:none;}',
+            '.question-row label.soruRadioButton{display:inline-flex!important;align-items:center;justify-content:center;white-space:nowrap;min-width:64px;padding:4px 14px;margin:0!important;border:2px solid #cbd5e1;border-radius:999px;background:#f1f5f9;color:#475569!important;font-weight:800;font-size:12.5px;line-height:1.2;cursor:pointer;user-select:none;box-sizing:border-box;}',
             '.question-row label.soruRadioButton:hover{border-color:#94a3b8;background:#e2e8f0;}',
-            E + '{background:linear-gradient(180deg,#4ade80,#16a34a)!important;border-color:#15803d!important;color:#fff!important;box-shadow:0 0 8px 2px rgba(34,197,94,.7);animation:astraAlevYesil 1.4s ease-in-out infinite;}',
-            H + '{background:linear-gradient(180deg,#fb923c,#ea580c)!important;border-color:#c2410c!important;color:#fff!important;box-shadow:0 0 8px 2px rgba(249,115,22,.75);animation:astraAlevTuruncu 1.4s ease-in-out infinite;}',
-            '@keyframes astraAlevYesil{0%,100%{box-shadow:0 0 5px 1px rgba(34,197,94,.55);}50%{box-shadow:0 0 11px 3px rgba(34,197,94,.9);}}',
-            '@keyframes astraAlevTuruncu{0%,100%{box-shadow:0 0 5px 1px rgba(249,115,22,.55);}50%{box-shadow:0 0 11px 3px rgba(249,115,22,.95);}}'
+            E + '{background:linear-gradient(180deg,#4ade80,#16a34a)!important;border-color:#15803d!important;color:#fff!important;box-shadow:0 0 6px 1px rgba(34,197,94,.55);}',
+            H + '{background:linear-gradient(180deg,#fb923c,#ea580c)!important;border-color:#c2410c!important;color:#fff!important;box-shadow:0 0 6px 1px rgba(249,115,22,.6);}',
+            tik(E) + ',' + tik(H) + '{content:"\\2713";font-weight:900;margin-right:5px;font-size:13px;}'
         ].join('\n');
         (document.head || document.documentElement).appendChild(st);
         // Basar basmaz yansın: Astra cevabı sunucuya gönderip soruyu yeniden çizene kadar beklemeden düğmeyi yak
