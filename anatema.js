@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Astr
 // @namespace    astra-sade-tema
-// @version      10.2
+// @version      10.3
 // @description  Anadolu Sigorta Astra arayüzünü sadeleştirir, modern ve profesyonel bir görünüm verir
 // @match        https://astra.anadolusigorta.com.tr/*
 // @match        https://asenta.anadolusigorta.com.tr/*
@@ -3014,7 +3014,10 @@ if (/^asenta\./i.test(location.hostname)) {
             '#ap-doldur{border:1px solid #0b5f58;background:linear-gradient(180deg,#2dd4bf,#0d9488 55%,#0f766e);color:#fff;font-weight:800;font-size:13px;padding:10px 20px;border-radius:999px;box-shadow:0 3px 10px rgba(13,148,136,.4),inset 0 1px 0 rgba(255,255,255,.4);cursor:pointer;white-space:nowrap;}',
             '#ap-doldur{transition:opacity .2s,filter .2s;}',
             '#ap-doldur:hover{filter:brightness(1.07);}',
-            '#ap-doldur.ap-bos{opacity:.5;filter:grayscale(.45);box-shadow:none;}',
+            '#ap-doldur.ap-bos{opacity:.5;filter:grayscale(.45);box-shadow:none;cursor:not-allowed;}',
+            '#ap-uyari{position:fixed;left:50%;top:22px;transform:translate(-50%,-14px);z-index:2147483600;background:#0f172a;color:#fff;font:800 16px/1.3 "Segoe UI",Arial,sans-serif;padding:14px 26px;border-radius:14px;box-shadow:0 10px 32px rgba(0,0,0,.45);border:2px solid #2dd4bf;opacity:0;pointer-events:none;transition:opacity .2s,transform .2s;max-width:90vw;text-align:center;}',
+            '#ap-uyari.ac{opacity:1;transform:translate(-50%,0);}',
+            '#ap-uyari.kirmizi{border-color:#f87171;}',
             '#ap-doldur.ap-hazir{animation:apHazir 1.6s ease-in-out infinite;}',
             '@keyframes apHazir{0%,100%{box-shadow:0 3px 10px rgba(13,148,136,.4),0 0 0 0 rgba(45,212,191,.65);}50%{box-shadow:0 3px 14px rgba(13,148,136,.6),0 0 0 9px rgba(45,212,191,0);}}'
         ].join('\n');
@@ -3048,7 +3051,18 @@ if (/^asenta\./i.test(location.hostname)) {
             ta.addEventListener('paste', () => setTimeout(() => bt.click(), 60));
             ta.addEventListener('paste', () => { ta.__yapildi = ''; });
             setTimeout(() => { try { gelenYukle(); } catch (e) {} }, 50);
-            bt.addEventListener('click', e => { e.preventDefault(); if (bt.__calis) return; bt.__calis = 1; bt.textContent = '\u2026'; const son = () => { bt.textContent = '\u26A1 DOLDUR'; bt.__calis = 0; }; doldur(ta.value).then(r => { ta.__yapildi = ta.value; durum(); if (r.n || r.hedef === 0) { try { sessionStorage.setItem(KUL, String(sonTs)); } catch (e) {} } bt.textContent = r.n ? '\u2714 ' + r.n + ' alan' : !r.ks ? '\u2716 metinde yok' : !r.bul ? '\u2716 kutu bulunamadı' : !r.hedef ? '\u2714 hepsi dolu' : '\u2716 yazılamadı'; setTimeout(son, 1500); }, son); });
+            const uyari = (yazi, kirmizi, ms) => {   // ekranın üstünde koyu kutuda beyaz yazı; ms verilirse o kadar sonra kapanır
+                let u = document.getElementById('ap-uyari');
+                if (!u) { u = document.createElement('div'); u.id = 'ap-uyari'; document.body.appendChild(u); }
+                u.textContent = yazi; u.classList.toggle('kirmizi', !!kirmizi); void u.offsetWidth; u.classList.add('ac');
+                clearTimeout(u.__z); if (ms) u.__z = setTimeout(() => u.classList.remove('ac'), ms);
+            };
+            const uyariKapat = () => { const u = document.getElementById('ap-uyari'); if (u) { clearTimeout(u.__z); u.classList.remove('ac'); } };
+            bt.addEventListener('click', e => { e.preventDefault(); if (bt.__calis) return;
+                if (!ta.value.trim()) return;   // kutu boşken DOLDUR basılmaz
+                const urunSel = document.getElementById('selectPQValueCode_4891');
+                if (urunSel && !urunSel.value) { uyari('\u261D\uFE0F Önce ÜRÜN ADI seç!', true, 3500); return; }   // ürün adı boşken doldurma
+                bt.__calis = 1; bt.textContent = '\u2026'; uyari('\u23F3 Hocamm otomatik dolduruyorum, bekle\u2026'); const son = () => { uyariKapat(); bt.textContent = '\u26A1 DOLDUR'; bt.__calis = 0; }; doldur(ta.value).then(r => { uyariKapat(); ta.__yapildi = ta.value; durum(); if (r.n || r.hedef === 0) { try { sessionStorage.setItem(KUL, String(sonTs)); } catch (e) {} } bt.textContent = r.n ? '\u2714 ' + r.n + ' alan' : !r.ks ? '\u2716 metinde yok' : !r.bul ? '\u2716 kutu bulunamadı' : !r.hedef ? '\u2714 hepsi dolu' : '\u2716 yazılamadı'; setTimeout(son, 1500); }, son); });
         }
         function ayikla(metin) {
             const m = A(metin), o = {}; let r;
