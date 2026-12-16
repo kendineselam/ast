@@ -1,12 +1,13 @@
 // ==UserScript==
 // @name         WhatsApp Web - PDF Önizleme + Numara Kopyalama + Sorunları Çöz
 // @namespace    http://tampermonkey.net/
-// @version      6.9
+// @version      7.0
 // @description  WhatsApp Web: PDF'e tıklayınca kendi önizlememiz (PDF.js: seç/kopyala, ara, yazdır, indir) + +90 numaralarını tıkla-kopyala (+90 hariç) + WhatsApp menüsünün en üstüne "Sorunları çöz" (komple yenileme) + boş alana sağ tık menüsü.
 // @author       Yasinjo Remix
 // @match        https://web.whatsapp.com/*
 // @require      https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js
 // @require      https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js
+// @require      https://cdnjs.cloudflare.com/ajax/libs/pdf-lib/1.17.1/pdf-lib.min.js
 // @grant        none
 // @run-at       document-start
 // ==/UserScript==
@@ -1233,7 +1234,39 @@
     }
 
     // PDF'in tüm sayfalarını canvas olarak çiz
+    // Bozuk PDF onarımı: bazı PDF düzenleyiciler (ör. iLovePDF) dosyanın iç adres tablosunu bozuyor.
+    // Chrome bunu sessizce düzeltir, PDF.js ise sayfayı yarıda keser. Böyle bir durum görürsek
+    // dosyayı pdf-lib ile temizleyip (yalnız ekranda gösterilen kopya) bir kez daha çizeriz.
+    // Normal PDF'lerde hiçbir şey değişmez. Kütüphane yoksa/onarım olmazsa eski davranış sürer.
     async function renderPdf(arrayBuffer, token) {
+        let yedekKopya = null;
+        try { yedekKopya = arrayBuffer.slice(0); } catch (e) {}
+        let kesildi = false;
+        const ilkLog = console.log;
+        console.log = function () {
+            try { if (typeof arguments[0] === 'string' && arguments[0].indexOf('getOperatorList - ignoring errors') >= 0) kesildi = true; } catch (e) {}
+            return ilkLog.apply(this, arguments);
+        };
+        try {
+            await renderPdfIc(arrayBuffer, token);
+        } finally {
+            console.log = ilkLog;
+        }
+        if (!kesildi || token !== renderToken || !yedekKopya || !window.PDFLib) return;
+        try {
+            const doc = await window.PDFLib.PDFDocument.load(yedekKopya, { ignoreEncryption: true, throwOnInvalidObject: false, updateMetadata: false });
+            const duzgun = await doc.save({ useObjectStreams: false });
+            if (token !== renderToken) return;
+            viewerPages.textContent = '';
+            resetSearch(true);
+            pdfReady = false;
+            await renderPdfIc(duzgun.buffer.slice(duzgun.byteOffset, duzgun.byteOffset + duzgun.byteLength), token);
+        } catch (e) {
+            console.log('[WA-PDF-OPEN] PDF onarılamadı:', e);
+        }
+    }
+
+    async function renderPdfIc(arrayBuffer, token) {
         const lib = getPdfjs();
         if (!lib) throw new Error('PDF.js yüklenemedi');
 
