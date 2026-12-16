@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Astr
 // @namespace    astra-sade-tema
-// @version      10.6
+// @version      10.7
 // @description  Anadolu Sigorta Astra arayüzünü sadeleştirir, modern ve profesyonel bir görünüm verir
 // @match        https://astra.anadolusigorta.com.tr/*
 // @match        https://asenta.anadolusigorta.com.tr/*
@@ -2727,16 +2727,45 @@ if (/^asenta\./i.test(location.hostname)) {
         document.body.appendChild(w);
     }
 
-    // ---- ÇALIŞTIĞI KURUM arama kutusu HIZLI: 1-2 harfte sunucuya gitmeden, ilk açılışta hatırlanan listeden ANINDA süzer; 3+ harfte Astra'nın kendi aramasına DOKUNMAZ ----
-    // (Sunucu 1-2 harfte 2,5 MB döndürüp 2-5 sn bekletiyor; 3 harften sonra yanıt küçük ve hızlı.) Hata olursa sessizce Astra'nın eski davranışı sürer.
+    // ---- ÇALIŞTIĞI KURUM arama kutusu HIZLI ----
+    // 1) Her aranan kelimenin sonucu hatırlanır: silerken / tekrar yazarken sunucuya gidilmez, ANINDA gelir.
+    // 2) Yeni kelimede, daha önce aranmış kısa halinden (örn. "siv" → "siva") hemen önizleme gösterilir; sunucu cevabı gelince doğrusuyla değişir.
+    // 3) 1-2 harfte sunucuya gidilmez (2,5 MB / 2-5 sn); açılış listesinden yerelde süzülür.
+    // 4) Yazılan kelimede ekrana en çok CAP satır çizilir (binlerce satırı çizmek yazmayı donduruyordu; açılıştaki tam liste olduğu gibi kalır); fazlası için "yazmaya devam et" notu çıkar.
+    // Aranan kelime sunucuya aynen gider, Astra'nın kendi arama koduna dokunulmaz. Hata olursa sessizce Astra'nın eski davranışı sürer.
     (function kurumHizli() {
-        const ID = 'selectPQValueCode_217', MIN = 3, LIMIT = 200;
+        const ID = 'selectPQValueCode_217', MIN = 3, CAP = 300, MAXC = 40;
         const kat = s => String(s || '').toLocaleLowerCase('tr').replace(/\u0131/g, 'i').replace(/\u011f/g, 'g').replace(/\u00fc/g, 'u').replace(/\u015f/g, 's').replace(/\u00f6/g, 'o').replace(/\u00e7/g, 'c').normalize('NFD').replace(/\p{M}/gu, '');
-        let tam = null, idx = null;   // tam: boş aramanın (açılış) sonucu; idx: her satırın düzleştirilmiş yazısı
-        function listeHazir(v) {
+        const onb = new Map();   // kat(kelime) -> { v: sunucu sonucu, idx: satırların düzleştirilmiş yazıları }
+        function hazir(v) {
             if (!v || !Array.isArray(v.results) || v.results.length < 2) return false;
-            const yazili = v.results.filter(r => r && typeof r.text === 'string').length;
-            return yazili >= v.results.length * 0.5;
+            return v.results.filter(r => r && typeof r.text === 'string').length >= v.results.length * 0.5;
+        }
+        function sakla(k, v) {
+            if (!hazir(v)) return;
+            if (onb.size >= MAXC) onb.delete(onb.keys().next().value);
+            onb.set(k, { v, idx: v.results.map(r => (r && typeof r.text === 'string') ? kat(r.text) : '') });
+        }
+        function kisa(v, toplam) {   // en çok CAP satır göster, fazlası varsa not düş
+            const list = v.results.slice(0, CAP);
+            if (toplam > CAP) list.push({ id: '', text: '… ' + (toplam - CAP) + ' kurum daha var: aramayı daraltmak için yazmaya devam et', disabled: true });
+            return Object.assign({}, v, { results: list, pagination: { more: false } });
+        }
+        function suz(kayit, kel) {
+            const out = [];
+            for (let i = 0; i < kayit.v.results.length; i++) {
+                const f = kayit.idx[i];
+                if (f && kel.every(k => f.indexOf(k) >= 0)) out.push(kayit.v.results[i]);
+            }
+            return out;
+        }
+        function atasi(k) {   // k'nin daha kısa, hatırlanan en uzun başlangıcı
+            for (let n = k.length - 1; n >= 1; n--) { const e = onb.get(k.slice(0, n)); if (e) return e; }
+            return null;
+        }
+        function yazilan() {
+            const el = document.querySelector('.select2-search__field[aria-controls="select2-' + ID + '-results"]');
+            return el ? String(el.value || '').trim() : null;
         }
         function bagla() {
             try {
@@ -2747,22 +2776,28 @@ if (/^asenta\./i.test(location.hostname)) {
                 inst.dataAdapter.query = function (params, cb) {
                     try {
                         const t = String((params && params.term) || '').trim();
-                        if (!t) {                                                       // açılış / hepsi silindi
-                            if (tam) { cb(tam); return; }
-                            return orj(params, function (v) { if (listeHazir(v)) { tam = v; idx = v.results.map(r => (r && typeof r.text === 'string') ? kat(r.text) : ''); } cb(v); });
+                        const k = kat(t);
+                        const var1 = onb.get(k);
+                        if (var1) { cb(t ? kisa(var1.v, var1.v.results.length) : var1.v); return; }   // açılış listesi (boş kelime) kısaltılmaz, eskisi gibi tam         // aynı kelime daha önce arandı: anında
+                        const bos = onb.get('');
+                        const kel = k.split(/\s+/).filter(Boolean);
+                        if (t && t.length < MIN && bos) {                                         // 1-2 harf: sunucuya gitme, açılış listesinden süz
+                            const s = suz(bos, kel);
+                            cb(kisa({ results: s }, s.length)); return;
                         }
-                        if (t.length < MIN && tam && idx) {                              // 1-2 harf: anında, yerelde
-                            const kel = kat(t).split(/\s+/).filter(Boolean), out = [];
-                            for (let i = 0; i < tam.results.length && out.length < LIMIT; i++) {
-                                const r = tam.results[i], f = idx[i];
-                                if (!f) { continue; }
-                                if (kel.every(k => f.indexOf(k) >= 0)) out.push(r);
-                            }
-                            cb({ results: out, pagination: { more: false } });
-                            return;
+                        const ata = t ? (atasi(k) || bos) : null;
+                        let onizledi = false;
+                        if (ata) {                                                                // önizleme: kısa halinin sonucundan süz, hemen göster
+                            const s = suz(ata, kel);
+                            if (s.length) { cb(kisa({ results: s }, s.length)); onizledi = true; }
                         }
+                        return orj(params, function (v) {
+                            sakla(k, v);
+                            if (onizledi && yazilan() !== null && kat(yazilan()) !== k) return;   // kullanıcı bu arada başka şey yazdı: eskiyi ezme
+                            cb(t && hazir(v) ? kisa(v, v.results.length) : v);
+                        });
                     } catch (e) { /* sessizce geç */ }
-                    return orj(params, cb);                                             // 3+ harf: Astra'nın kendi araması, aynen
+                    return orj(params, cb);
                 };
             } catch (e) { /* eski davranış */ }
         }
