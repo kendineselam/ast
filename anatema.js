@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Astr
 // @namespace    astra-sade-tema
-// @version      11.0
+// @version      11.1
 // @description  Anadolu Sigorta Astra arayüzünü sadeleştirir, modern ve profesyonel bir görünüm verir
 // @match        https://astra.anadolusigorta.com.tr/*
 // @match        https://asenta.anadolusigorta.com.tr/*
@@ -2765,93 +2765,6 @@ if (/^asenta\./i.test(location.hostname)) {
             } catch (er) { /* sessizce geç */ }
         }, true);
         document.addEventListener('change', e => { if (e.target && e.target.classList && e.target.classList.contains('soruRadioButton')) setTimeout(temizle, 50); }, true);
-    })();
-
-    // ---- KURUM seçilince İL / İLÇE paneli (Astra'nın kendi İŞYERİ İL / İLÇE kutularını doldurur) ----
-    (function ilIlcePanel() {
-        const AKTIF = true;   // false yaparsan panel hiç çıkmaz
-        if (!AKTIF || document.getElementById('astra-ii-css')) return;
-        const KURUM = 'selectPQValueCode_217';
-        const A = s => String(s || '').replace(/[İIı]/g, 'i').toLowerCase().replace(/ç/g, 'c').replace(/ğ/g, 'g').replace(/ö/g, 'o').replace(/ş/g, 's').replace(/ü/g, 'u');
-        const fold = s => A(s).replace(/[^a-z0-9]+/g, ' ').trim();
-        const st = document.createElement('style'); st.id = 'astra-ii-css';
-        st.textContent = [
-            '#astra-ii{position:fixed;right:18px;bottom:18px;z-index:2147483000;width:270px;background:#0f172a;color:#fff;border:2px solid #2dd4bf;border-radius:14px;box-shadow:0 10px 30px rgba(0,0,0,.45);padding:12px 14px;font:600 13px/1.3 "Segoe UI",Arial,sans-serif;}',
-            '#astra-ii b{display:block;font-size:13px;margin-bottom:8px;color:#5eead4;}',
-            '#astra-ii label{display:block;font-size:11px;margin:6px 0 3px;color:#cbd5e1;}',
-            '#astra-ii select{width:100%;padding:7px 8px;border-radius:8px;border:1.5px solid #475569;background:#fff;color:#0f172a;font-size:13px;}',
-            '#astra-ii select:disabled{opacity:.55;}',
-            '#astra-ii .ii-x{position:absolute;right:10px;top:6px;cursor:pointer;color:#94a3b8;font-size:16px;}',
-            '#astra-ii .ii-ok{margin-top:8px;font-size:12px;color:#86efac;min-height:16px;}'
-        ].join('\n');
-        (document.head || document.documentElement).appendChild(st);
-
-        // Astra'nın gerçek kutusunu satır yazısından bul (kutunun sayısal adı değişse de çalışsın)
-        function gercek(ad) {
-            try {
-                for (const td of document.querySelectorAll('.question-row .col-question-name')) {
-                    const t = fold(td.textContent.replace('*', ''));
-                    if (t === ad) { const sel = td.closest('.question-row').querySelector('select'); if (sel) return sel; }
-                }
-            } catch (e) { /* sessizce geç */ }
-            return null;
-        }
-        function yaz(sel, v) {   // seçimi Astra kullanıcı seçmiş gibi görsün
-            const j = window.jQuery;
-            sel.value = v;
-            if (j) { try { j(sel).val(v).trigger('change'); return; } catch (e) { /* aşağıdaki yedek */ } }
-            sel.dispatchEvent(new Event('change', { bubbles: true }));
-        }
-        function seceneklerDoldur(panelSel, gercekSel, bos) {
-            const mevcut = Array.prototype.map.call(panelSel.options, o => o.value + '|' + o.text).join('\n');
-            const yeni = [['', bos]].concat(Array.prototype.filter.call(gercekSel.options, o => o.value !== '' && o.value != null && String(o.text).trim() !== '' && !/seçiniz/i.test(o.text)).map(o => [o.value, o.text.trim()]));
-            if (yeni.map(a => a[0] + '|' + a[1]).join('\n') === mevcut) return yeni.length - 1;
-            const secili = panelSel.value;
-            panelSel.innerHTML = '';
-            yeni.forEach(a => { const o = document.createElement('option'); o.value = a[0]; o.textContent = a[1]; panelSel.appendChild(o); });
-            if (secili) panelSel.value = secili;
-            return yeni.length - 1;
-        }
-        let panel = null, timer = null, sonKurum = '', kapatildi = '';
-        function kapat() { if (timer) { clearInterval(timer); timer = null; } if (panel) { panel.remove(); panel = null; } }
-        function ac() {
-            if (panel) return;
-            panel = document.createElement('div'); panel.id = 'astra-ii';
-            panel.innerHTML = '<span class="ii-x" title="Kapat">✕</span><b>📍 İŞYERİ İL / İLÇE</b><label>İL</label><select id="ii-il"><option value="">İl yükleniyor…</option></select><label>İLÇE</label><select id="ii-ilce" disabled><option value="">Önce il seç</option></select><div class="ii-ok"></div>';
-            document.body.appendChild(panel);
-            const il = panel.querySelector('#ii-il'), ilce = panel.querySelector('#ii-ilce'), ok = panel.querySelector('.ii-ok');
-            panel.querySelector('.ii-x').onclick = () => { kapatildi = sonKurum; kapat(); };
-            il.onchange = () => {
-                const g = gercek('isyeri il'); if (!g || !il.value) return;
-                yaz(g, il.value);
-                ilce.innerHTML = '<option value="">İlçeler yükleniyor…</option>'; ilce.disabled = true; ok.textContent = '';
-            };
-            ilce.onchange = () => {
-                const g = gercek('isyeri ilce'); if (!g || !ilce.value) return;
-                yaz(g, ilce.value);
-                ok.textContent = '✓ ' + il.options[il.selectedIndex].text + ' / ' + ilce.options[ilce.selectedIndex].text + ' seçildi';
-                setTimeout(() => { if (panel) kapat(); }, 1200);
-            };
-            timer = setInterval(() => {   // Astra soruları yeniden çizer: kutuları her seferinde yeniden bul, listeleri taze tut
-                const gi = gercek('isyeri il'), gl = gercek('isyeri ilce');
-                if (!gi) { il.innerHTML = '<option value="">İl kutusu bulunamadı</option>'; return; }
-                seceneklerDoldur(il, gi, 'İl seç…');
-                if (gi.value && !il.value) il.value = gi.value;
-                if (gl && il.value) {
-                    const n = seceneklerDoldur(ilce, gl, 'İlçe seç…');
-                    ilce.disabled = n < 1;
-                    if (n < 1) ilce.options[0].textContent = 'İlçeler yükleniyor…';
-                }
-            }, 400);
-        }
-        setInterval(() => {   // kurum seçildi mi? (boştan dolu ya da başka kuruma geçiş)
-            try {
-                const k = document.getElementById(KURUM);
-                const v = k ? String(k.value || '') : '';
-                if (v && v !== sonKurum) { sonKurum = v; if (kapatildi !== v) { kapat(); ac(); } }
-                else if (!v && sonKurum) { sonKurum = ''; kapatildi = ''; kapat(); }
-            } catch (e) { /* sessizce geç */ }
-        }, 600);
     })();
 
     // ---- ÇALIŞTIĞI KURUM arama kutusu HIZLI ----
