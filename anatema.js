@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Astr
 // @namespace    astra-sade-tema
-// @version      11.5
+// @version      11.6
 // @description  Anadolu Sigorta Astra arayüzünü sadeleştirir, modern ve profesyonel bir görünüm verir
 // @match        https://astra.anadolusigorta.com.tr/*
 // @match        https://asenta.anadolusigorta.com.tr/*
@@ -2747,7 +2747,7 @@ if (/^asenta\./i.test(location.hostname)) {
             '.question-row label.soruRadioButton{display:inline-flex!important;align-items:center;justify-content:center;white-space:nowrap;min-width:64px;padding:4px 14px;margin:0!important;border:2px solid #cbd5e1;border-radius:999px;background:#f1f5f9;color:#475569!important;font-weight:800;font-size:12.5px;line-height:1.2;cursor:pointer;user-select:none;box-sizing:border-box;}',
             '.question-row label.soruRadioButton:hover{border-color:#94a3b8;background:#e2e8f0;}',
             E + '{background:linear-gradient(180deg,#4ade80,#16a34a)!important;border-color:#15803d!important;color:#fff!important;box-shadow:0 0 6px 1px rgba(34,197,94,.55);}',
-            H + '{background:linear-gradient(180deg,#fb923c,#ea580c)!important;border-color:#c2410c!important;color:#fff!important;box-shadow:0 0 6px 1px rgba(249,115,22,.6);}',
+            H + '{background:linear-gradient(180deg,#b91c3c,#7f1230)!important;border-color:#5c0d22!important;color:#fff!important;box-shadow:0 0 6px 1px rgba(159,18,57,.6);}',
             tik(E) + ',' + tik(H) + '{content:"\\2713";font-weight:900;margin-right:5px;font-size:13px;}'
         ].join('\n');
         (document.head || document.documentElement).appendChild(st);
