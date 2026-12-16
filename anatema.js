@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Astr
 // @namespace    astra-sade-tema
-// @version      10.7
+// @version      10.8
 // @description  Anadolu Sigorta Astra arayüzünü sadeleştirir, modern ve profesyonel bir görünüm verir
 // @match        https://astra.anadolusigorta.com.tr/*
 // @match        https://asenta.anadolusigorta.com.tr/*
@@ -2726,6 +2726,22 @@ if (/^asenta\./i.test(location.hostname)) {
         document.addEventListener('click', e => { if (!w.contains(e.target)) menu.style.display = 'none'; }, true);
         document.body.appendChild(w);
     }
+
+    // ---- EVET / HAYIR düğmeleri BÜYÜK (sadece görünüm; cevabı yine Astra'nın kendi düğmesi alır) ----
+    (function evetHayirBuyuk() {
+        if (document.getElementById('astra-eh-css')) return;
+        const st = document.createElement('style'); st.id = 'astra-eh-css';
+        st.textContent = [
+            '.question-row input.soruRadioButton[type=radio]{position:absolute!important;opacity:0!important;width:1px!important;height:1px!important;margin:0!important;pointer-events:none!important;}',
+            '.question-row label.soruRadioButton{display:inline-flex!important;align-items:center;justify-content:center;min-width:86px;padding:9px 22px;margin:0!important;border:2px solid #cbd5e1;border-radius:999px;background:#f1f5f9;color:#475569!important;font-weight:800;font-size:14px;cursor:pointer;user-select:none;transition:transform .12s,box-shadow .12s,background .12s;}',
+            '.question-row label.soruRadioButton:hover{transform:translateY(-1px);border-color:#94a3b8;background:#e2e8f0;}',
+            '.question-row input[value=E].soruRadioButton:checked + label.soruRadioButton{background:linear-gradient(180deg,#4ade80,#16a34a);border-color:#15803d;color:#fff!important;box-shadow:0 0 0 3px rgba(74,222,128,.35),0 0 16px 4px rgba(34,197,94,.75);animation:astraAlevYesil 1.4s ease-in-out infinite;}',
+            '.question-row input[value=H].soruRadioButton:checked + label.soruRadioButton{background:linear-gradient(180deg,#fb923c,#ea580c);border-color:#c2410c;color:#fff!important;box-shadow:0 0 0 3px rgba(251,146,60,.35),0 0 16px 4px rgba(249,115,22,.8);animation:astraAlevTuruncu 1.4s ease-in-out infinite;}',
+            '@keyframes astraAlevYesil{0%,100%{box-shadow:0 0 0 3px rgba(74,222,128,.35),0 0 12px 3px rgba(34,197,94,.6);}50%{box-shadow:0 0 0 4px rgba(74,222,128,.45),0 0 22px 7px rgba(34,197,94,.9);}}',
+            '@keyframes astraAlevTuruncu{0%,100%{box-shadow:0 0 0 3px rgba(251,146,60,.35),0 0 12px 3px rgba(249,115,22,.6);}50%{box-shadow:0 0 0 4px rgba(251,146,60,.45),0 0 22px 7px rgba(249,115,22,.95);}}'
+        ].join('\n');
+        (document.head || document.documentElement).appendChild(st);
+    })();
 
     // ---- ÇALIŞTIĞI KURUM arama kutusu HIZLI ----
     // 1) Her aranan kelimenin sonucu hatırlanır: silerken / tekrar yazarken sunucuya gidilmez, ANINDA gelir.
