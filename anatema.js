@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Astr
 // @namespace    astra-sade-tema
-// @version      10.5
+// @version      10.6
 // @description  Anadolu Sigorta Astra arayüzünü sadeleştirir, modern ve profesyonel bir görünüm verir
 // @match        https://astra.anadolusigorta.com.tr/*
 // @match        https://asenta.anadolusigorta.com.tr/*
@@ -2726,6 +2726,51 @@ if (/^asenta\./i.test(location.hostname)) {
         document.addEventListener('click', e => { if (!w.contains(e.target)) menu.style.display = 'none'; }, true);
         document.body.appendChild(w);
     }
+
+    // ---- ÇALIŞTIĞI KURUM arama kutusu HIZLI: 1-2 harfte sunucuya gitmeden, ilk açılışta hatırlanan listeden ANINDA süzer; 3+ harfte Astra'nın kendi aramasına DOKUNMAZ ----
+    // (Sunucu 1-2 harfte 2,5 MB döndürüp 2-5 sn bekletiyor; 3 harften sonra yanıt küçük ve hızlı.) Hata olursa sessizce Astra'nın eski davranışı sürer.
+    (function kurumHizli() {
+        const ID = 'selectPQValueCode_217', MIN = 3, LIMIT = 200;
+        const kat = s => String(s || '').toLocaleLowerCase('tr').replace(/\u0131/g, 'i').replace(/\u011f/g, 'g').replace(/\u00fc/g, 'u').replace(/\u015f/g, 's').replace(/\u00f6/g, 'o').replace(/\u00e7/g, 'c').normalize('NFD').replace(/\p{M}/gu, '');
+        let tam = null, idx = null;   // tam: boş aramanın (açılış) sonucu; idx: her satırın düzleştirilmiş yazısı
+        function listeHazir(v) {
+            if (!v || !Array.isArray(v.results) || v.results.length < 2) return false;
+            const yazili = v.results.filter(r => r && typeof r.text === 'string').length;
+            return yazili >= v.results.length * 0.5;
+        }
+        function bagla() {
+            try {
+                const j = window.jQuery; const sel = j && j('#' + ID); const inst = sel && sel.length && sel.data('select2');
+                if (!inst || inst.__astraHizli || !inst.dataAdapter || typeof inst.dataAdapter.query !== 'function') return;
+                inst.__astraHizli = 1;
+                const orj = inst.dataAdapter.query.bind(inst.dataAdapter);
+                inst.dataAdapter.query = function (params, cb) {
+                    try {
+                        const t = String((params && params.term) || '').trim();
+                        if (!t) {                                                       // açılış / hepsi silindi
+                            if (tam) { cb(tam); return; }
+                            return orj(params, function (v) { if (listeHazir(v)) { tam = v; idx = v.results.map(r => (r && typeof r.text === 'string') ? kat(r.text) : ''); } cb(v); });
+                        }
+                        if (t.length < MIN && tam && idx) {                              // 1-2 harf: anında, yerelde
+                            const kel = kat(t).split(/\s+/).filter(Boolean), out = [];
+                            for (let i = 0; i < tam.results.length && out.length < LIMIT; i++) {
+                                const r = tam.results[i], f = idx[i];
+                                if (!f) { continue; }
+                                if (kel.every(k => f.indexOf(k) >= 0)) out.push(r);
+                            }
+                            cb({ results: out, pagination: { more: false } });
+                            return;
+                        }
+                    } catch (e) { /* sessizce geç */ }
+                    return orj(params, cb);                                             // 3+ harf: Astra'nın kendi araması, aynen
+                };
+            } catch (e) { /* eski davranış */ }
+        }
+        const j0 = () => { const j = window.jQuery; if (j && !j0.ok) { j0.ok = 1; j(document).on('select2:opening', '#' + ID, bagla); } bagla(); };
+        j0();
+        document.addEventListener('mousedown', e => { if (e.target.closest && e.target.closest('.col-value-code')) { j0(); } }, true);
+        setTimeout(j0, 1500);
+    })();
 
     // ---- ÜRÜN ADI otomatik seç: ilk kutuda (#inputProductCode) seçilen ürün, "ÜRÜN ADI" kutusunda (4891) kendiliğinden seçilsin ----
     (function urunAdiOto() {
