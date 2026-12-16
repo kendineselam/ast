@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Astr
 // @namespace    astra-sade-tema
-// @version      11.1
+// @version      11.2
 // @description  Anadolu Sigorta Astra arayüzünü sadeleştirir, modern ve profesyonel bir görünüm verir
 // @match        https://astra.anadolusigorta.com.tr/*
 // @match        https://asenta.anadolusigorta.com.tr/*
@@ -703,7 +703,7 @@ if (/^asenta\./i.test(location.hostname)) {
     // =====================================================================
     // HIZLANDIRMA (tarayıcı tarafı): animasyonlar kapalı, bağlantı önden kurulur
     // =====================================================================
-    const TIMER_CARPAN = 1;   // 1 = kapalı (güvenli). Site içi beklemeleri kısaltmak için 0.5 veya 0.3 dene; sorun çıkarsa 1 yap
+    const TIMER_CARPAN = 0.2;   // 1 = kapalı. 0.2 = sitenin içindeki beklemeler 5 kat kısa (en hızlı). Sorun çıkarsa 0.5 ya da 1 yap. Site içi beklemeleri kısaltmak için 0.5 veya 0.3 dene; sorun çıkarsa 1 yap
     const HOP_AKTIF = true;   // false yaparsan otomatik makbuz geçişi tamamen kapanır
     // İndirilen dosya adındaki ürün kısa adı: kod -> ad. Listede yoksa ürün adının tamamı (sondaki SİGORTASI hariç) kullanılır.
     const URUN_KISA_AD = { '439': 'TIBBİ' };
@@ -721,9 +721,10 @@ if (/^asenta\./i.test(location.hostname)) {
         } catch (e) { /* sessizce geç */ }
         if (TIMER_CARPAN < 1) {
             const st = window.setTimeout;
+            window.__astraST = st.bind(window);   // gerçek (hızlandırılmamış) zamanlayıcı: uyarı yazıları vb. için
             window.setTimeout = function (fn, d) {
                 const rest = Array.prototype.slice.call(arguments, 2);
-                if (typeof d === 'number' && d >= 50) d = Math.round(d * TIMER_CARPAN);
+                if (typeof d === 'number' && d >= 50 && !window.__astraNormal) d = Math.round(d * TIMER_CARPAN);   // DOLDUR çalışırken __astraNormal=1: hızlandırma durur
                 return st.apply(this, [fn, d].concat(rest));
             };
         }
@@ -3111,15 +3112,15 @@ if (/^asenta\./i.test(location.hostname)) {
                 let u = document.getElementById('ap-uyari');
                 if (!u) { u = document.createElement('div'); u.id = 'ap-uyari'; document.body.appendChild(u); }
                 u.textContent = yazi; u.classList.toggle('kirmizi', !!kirmizi); void u.offsetWidth; u.classList.add('ac');
-                clearTimeout(u.__z); if (ms) u.__z = setTimeout(() => u.classList.remove('ac'), ms);
+                clearTimeout(u.__z); if (ms) u.__z = (window.__astraST || setTimeout)(() => u.classList.remove('ac'), ms);
             };
             const uyariKapat = () => { const u = document.getElementById('ap-uyari'); if (u) { clearTimeout(u.__z); u.classList.remove('ac'); } };
             bt.addEventListener('click', e => { e.preventDefault(); if (bt.__calis) return;
                 if (!ta.value.trim()) return;   // kutu boşken DOLDUR basılmaz
                 const urunSel = document.getElementById('selectPQValueCode_4891');
                 if (urunSel && !urunSel.value) { uyari('\u261D\uFE0F Önce ÜRÜN ADI seç!', true, 5000); return; }   // ürün adı boşken doldurma
-                bt.__calis = 1; bt.textContent = '\u2026'; uyari('\u23F3 Hocamm otomatik dolduruyorum, bekle\u2026'); const t0 = Date.now(); const geri = () => new Promise(r => setTimeout(r, Math.max(0, 3000 - (Date.now() - t0))));   // yazı en az 3 sn görünsün
-                const son = () => { geri().then(uyariKapat); bt.textContent = '\u26A1 DOLDUR'; bt.__calis = 0; }; doldur(ta.value).then(r => { geri().then(uyariKapat); ta.__yapildi = ta.value; durum(); if (r.n || r.hedef === 0) { try { sessionStorage.setItem(KUL, String(sonTs)); } catch (e) {} } bt.textContent = r.n ? '\u2714 ' + r.n + ' alan' : !r.ks ? '\u2716 metinde yok' : !r.bul ? '\u2716 kutu bulunamadı' : !r.hedef ? '\u2714 hepsi dolu' : '\u2716 yazılamadı'; setTimeout(son, 1500); }, son); });
+                bt.__calis = 1; window.__astraNormal = 1; bt.textContent = '\u2026'; uyari('\u23F3 Hocamm otomatik dolduruyorum, bekle\u2026'); const t0 = Date.now(); const geri = () => new Promise(r => (window.__astraST || setTimeout)(r, Math.max(0, 3000 - (Date.now() - t0))));   // yazı en az 3 sn görünsün
+                const son = () => { geri().then(uyariKapat); bt.textContent = '\u26A1 DOLDUR'; bt.__calis = 0; window.__astraNormal = 0; }; doldur(ta.value).then(r => { geri().then(uyariKapat); ta.__yapildi = ta.value; durum(); if (r.n || r.hedef === 0) { try { sessionStorage.setItem(KUL, String(sonTs)); } catch (e) {} } bt.textContent = r.n ? '\u2714 ' + r.n + ' alan' : !r.ks ? '\u2716 metinde yok' : !r.bul ? '\u2716 kutu bulunamadı' : !r.hedef ? '\u2714 hepsi dolu' : '\u2716 yazılamadı'; setTimeout(son, 1500); }, son); });
         }
         function ayikla(metin) {
             const m = A(metin), o = {}; let r;
