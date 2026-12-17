@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Astr
 // @namespace    astra-sade-tema
-// @version      11.9
+// @version      12.0
 // @description  Anadolu Sigorta Astra arayüzünü sadeleştirir, modern ve profesyonel bir görünüm verir
 // @match        https://astra.anadolusigorta.com.tr/*
 // @match        https://asenta.anadolusigorta.com.tr/*
@@ -1085,6 +1085,7 @@ if (/^asenta\./i.test(location.hostname)) {
     async function kaydetTab(t, quiet, sor) {
         if (!t || !t.url) return null;
         let ad = t.name || 'belge.pdf';
+        if (window.__otoAd && V.mode === 'teklif') ad = window.__otoAd;   // Oto Teklif: dosya adı müşteri adıyla (yalnız o indirme sırasında)
         let fh = null;
         // ⚙ Ayarlar: otomatik indirme kapalıysa (teklif / poliçe-makbuz ayrı ayrı) İNDİR'e basınca hangi adla kaydedileceği sorulur
         if (sor && !(window.__otoKlasor && V.mode === 'teklif') && (V.mode === 'teklif' ? !otoTek : !otoPol)) {

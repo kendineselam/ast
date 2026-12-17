@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         Astra Oto Teklif (numara listesiyle)
-// @version      2.4
+// @version      2.6
 // @description  Poliçe numaralarını yapıştırırsın; her biri için yenileme, İLERİ, Seç, SBM OTO, İLERİ x3, Sanal POS ve TEKLİF KAYIT adımlarını sırayla yapar. Poliçeyi kesmez, ödeme onaylamaz.
 // @match        https://astra.anadolusigorta.com.tr/*
 // @run-at       document_idle
@@ -12,7 +12,8 @@
     if (window.__otoTeklif) return;
     window.__otoTeklif = 1;
 
-    const CREATE_RE = /\/WebInsurance\.Live\/Production\/Create/i;
+    const CREATE_RE = /\/WebInsurance\.Live\/Production\/Create\/?$/i;   // tam olarak Create sayfası (CreatePolicyView değil)
+    const VIEW_RE = /\/Production\/CreatePolicyView/i;           // teklif oluşunca Astra'nın açtığı sayfa
     const CREATE_URL = '/WebInsurance.Live/Production/Create';
     const HOME_URL = '/WebInsurance.Live/home/index';   // her sonraki numarada önce buraya, sonra Create'e
     const KEY = 'otoTeklifDurum';
@@ -103,11 +104,12 @@
     }
 
     // Astra'nın hata/uyarı penceresi (bootbox): TAMAM'a basar, pencere metnini döndürür
-    function bootboxKapat() {
+    function bootboxKapat(once) {
         const m = Array.from(document.querySelectorAll('.bootbox.modal, .bootbox')).find(gorunur);
         if (!m) return '';
         const metin = temiz((m.querySelector('.bootbox-body') || m).textContent);
         const b = m.querySelector('button[data-bb-handler="ok"]') || m.querySelector('.modal-footer button');
+        if (once) { try { once(metin); } catch (e) { /* geç */ } }   // TAMAM sayfayı değiştirebilir: durumu önce kaydet
         if (b) b.click();
         return metin || 'uyarı penceresi';
     }
@@ -118,6 +120,12 @@
         (D.gunluk = D.gunluk || []).push(z(d.getHours()) + ':' + z(d.getMinutes()) + ':' + z(d.getSeconds()) + '  ' + m);
         if (D.gunluk.length > 40) D.gunluk = D.gunluk.slice(-40);
         kaydet(); panelYenile();
+    }
+
+    // Dosya adı: "AD SOYAD TIBBİ TEKLİF.pdf" (müşteri adı yoksa anatema kendi adını verir)
+    function dosyaAdi(ad, urun) {
+        if (!ad || /^\d+$/.test(ad)) return '';
+        return [ad, urun, 'TEKLİF'].filter(Boolean).join(' ').toLocaleUpperCase('tr').replace(/[\\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim() + '.pdf';
     }
 
     // Teklif oluştuktan sonra: sol alttaki "📄 Teklif" düğmesi → pencerede İNDİR (adı anatema.js kendi verir: müşteri adı + ürün + TEKLİF)
@@ -140,6 +148,8 @@
         if (kh && kIzin) window.__otoKlasor = kh;   // yalnız bu indirme için
         adim(window.__otoKlasor ? 'İndirme klasörü: ' + kh.name : 'Klasör seçili değil/izin yok, normal indirme ayarı kullanılacak');
         const eskiPrompt = window.prompt, sakli = Object.prototype.hasOwnProperty.call(window, 'showSaveFilePicker') ? window.showSaveFilePicker : null;
+        window.__otoAd = dosyaAdi(D.faz_ad, D.faz_urun) || null;
+        if (window.__otoAd) adim('Dosya adı: ' + window.__otoAd);
         window.prompt = (m, d) => d;
         try { Object.defineProperty(window, 'showSaveFilePicker', { value: undefined, configurable: true, writable: true }); } catch (e) { /* geç */ }
         let dosya = '';
@@ -155,6 +165,7 @@
             }
         } finally {
             window.__otoKlasor = null;   // elle yapılan indirmeler eskisi gibi
+            window.__otoAd = null;
             window.prompt = eskiPrompt;
             try { delete window.showSaveFilePicker; if (sakli) window.showSaveFilePicker = sakli; } catch (e) { /* geç */ }
         }
@@ -219,6 +230,7 @@
         }
         if (!sec) throw new Error('Seç penceresi gelmedi');
         adim('Seç penceresi geldi, Seç\'e basıyorum');
+        try { const kod = temiz(sec.closest('tr').querySelectorAll('td')[2].textContent); D.faz_urun = kod === '439' ? 'TIBBİ' : kod === '429' ? 'HEKİM' : ''; } catch (e) { D.faz_urun = ''; }
         await bekle(500);                       // pencere tam otursun
         // Seç'e bas; pencere kapanmazsa sırayla daha güçlü yöntemler dene
         const hedef = secBul() || sec;
@@ -269,6 +281,7 @@
         if (String(sel.value) !== '4') throw new Error('Sanal POS seçilemedi');
         adim('Ödeme tipi Sanal POS seçildi');
         // 8) TEKLİF KAYIT
+        D.faz = 'kayit'; D.faz_no = no; D.faz_ad = ad; D.tekNo = ''; kaydet();   // sayfa değişirse kaldığımız yerden devam
         await tikla('#btn_TeklifKayit', 30000);
         adim('TEKLİF KAYIT\'a bastım, sonuç bekleniyor');
         await islemBitsin();
@@ -277,7 +290,9 @@
         const hatalar = [];
         const tu = Date.now(); let son = 0;
         while (Date.now() - tu < 9000) {
-            const m = bootboxKapat();
+            const m = bootboxKapat(t => {
+                if (/başarıyla oluşturulmuştur/i.test(t)) { D.faz = 'indir'; D.tekNo = ((/Teklif No:\s*([\d\/]+)/i.exec(t) || [])[1]) || ''; kaydet(); }
+            });
             if (m) {
                 son = Date.now();
                 if (/başarıyla oluşturulmuştur/i.test(m)) { basari = m; adim('Bilgi penceresi: teklif oluştu, TAMAM\'a bastım'); }
@@ -336,16 +351,37 @@
         setTimeout(() => { a.remove(); URL.revokeObjectURL(url); }, 4000);
     }
 
+    // Teklif oluşunca Astra sayfayı CreatePolicyView'a götürür; kaldığımız yerden PDF'i indirip numarayı bitirir
+    async function devamEt(no) {
+        const ad = D.faz_ad || no;
+        const tekNo = D.tekNo || (new URLSearchParams(location.search).get('teklif_no') || '');
+        adim('Teklif sayfası açıldı (Teklif No: ' + (tekNo || '?') + '), Teklif düğmesi bekleniyor');
+        let pdf = '';
+        try { pdf = await teklifIndir(); }
+        catch (e) { if (!D.calis) throw e; pdf = 'PDF indirilemedi: ' + (e && e.message || e); adim('⚠ ' + pdf); }
+        return { no, ad, durum: 'TEKLİF OLDU', ac: 'Teklif oluştu' + (tekNo ? ' · Teklif No: ' + tekNo : '') + ' · ' + (/^PDF indirilemedi/.test(pdf) ? pdf : 'PDF indirildi: ' + pdf) };
+    }
+
     // ---------- döngü ----------
     let kosuyor = false;
     async function dongu() {
         if (kosuyor) return; kosuyor = true;
         try {
             while (D.calis && D.i < D.liste.length) {
-                if (!CREATE_RE.test(location.pathname)) { adim('Ana sayfadayım, Create sayfasını açıyorum'); await bekle(2500); if (D.calis) location.href = CREATE_URL; return; }   // ana sayfadan taze açılış
-                const no = D.liste[D.i];
-                D.deneme = (D.deneme || 0) + 1; kaydet(); panelYenile();
+                const no0 = D.liste[D.i];
                 let s;
+                if (D.faz && D.faz_no === no0 && VIEW_RE.test(location.pathname)) {
+                    // teklif kaydedilmişti, sayfa değişti: PDF indirme aşaması
+                    try { s = await devamEt(no0); } catch (e) { if (!D.calis) break; s = { no: no0, ad: D.faz_ad || no0, durum: 'TEKLİF OLDU', ac: 'Teklif oluştu · PDF indirilemedi: ' + (e && e.message || e) }; }
+                    D.faz = null;
+                    D.sonuc.push(s); D.i++; D.deneme = 0; kaydet();
+                    adim('✔ ' + no0 + ' → ' + s.durum);
+                    if (D.calis && D.i < D.liste.length) { adim('Sıradaki numara için Astra ana sayfasına (home/index) gidiyorum'); await bekle(1000); location.href = HOME_URL; return; }
+                    continue;
+                }
+                if (!CREATE_RE.test(location.pathname)) { adim('Ana sayfadayım, Create sayfasını açıyorum'); await bekle(2500); if (D.calis) location.href = CREATE_URL; return; }   // ana sayfadan taze açılış
+                const no = no0;
+                D.faz = null; D.deneme = (D.deneme || 0) + 1; kaydet(); panelYenile();
                 const adOku = () => okunan.no === no ? okunan.ad : no;
                 if (D.deneme > 2) s = { no, ad: adOku(), durum: 'ATLANDI', ac: 'Sayfa sürekli yenilendi, bu numara atlandı' };
                 else {
