@@ -1,10 +1,85 @@
 {
   "scriptler": [
-    {"id": "anatema", "dosya": "anatema.js", "ad": "Astra Tema + Butonlar (tamamı)", "matches": ["https://astra.anadolusigorta.com.tr/*", "https://asenta.anadolusigorta.com.tr/*"], "world": "MAIN", "runAt": "document_start", "gm": false},
-    {"id": "makbuzindir", "dosya": "makbuzindir.js", "ad": "Makbuz İndirici", "matches": ["https://astra.anadolusigorta.com.tr/*"], "world": "USER_SCRIPT", "runAt": "document_start", "gm": true},
-    {"id": "whatsap", "dosya": "whatsap.js", "ad": "WhatsApp Köprüsü", "matches": ["https://astra.anadolusigorta.com.tr/*", "https://web.whatsapp.com/*"], "world": "USER_SCRIPT", "runAt": "document_idle", "gm": true},
-    {"id": "wapdf", "dosya": "wapdf.js", "ad": "WhatsApp PDF Önizleme + Numara", "matches": ["https://web.whatsapp.com/*"], "world": "MAIN", "runAt": "document_start", "gm": false},
-    {"id": "dok", "dosya": "dok.js", "ad": "WhatsApp Özetle (Doktor Okuyucu)", "matches": ["https://web.whatsapp.com/*", "https://example.com/*"], "world": "MAIN", "runAt": "document_idle", "gm": "main"},
-    {"id": "sanalpos", "dosya": "sanalpos.js", "ad": "Sanal POS: 3D'siz seç + Kart Ekle", "matches": ["https://ssoasos.anadolusigorta.com.tr/*"], "world": "MAIN", "runAt": "document_idle", "gm": false}
+    {
+      "id": "anatema",
+      "dosya": "anatema.js",
+      "ad": "Astra Tema + Butonlar (tamamı)",
+      "matches": [
+        "https://astra.anadolusigorta.com.tr/*",
+        "https://asenta.anadolusigorta.com.tr/*"
+      ],
+      "world": "MAIN",
+      "runAt": "document_start",
+      "gm": false
+    },
+    {
+      "id": "makbuzindir",
+      "dosya": "makbuzindir.js",
+      "ad": "Makbuz İndirici",
+      "matches": [
+        "https://astra.anadolusigorta.com.tr/*"
+      ],
+      "world": "USER_SCRIPT",
+      "runAt": "document_start",
+      "gm": true
+    },
+    {
+      "id": "whatsap",
+      "dosya": "whatsap.js",
+      "ad": "WhatsApp Köprüsü",
+      "matches": [
+        "https://astra.anadolusigorta.com.tr/*",
+        "https://web.whatsapp.com/*"
+      ],
+      "world": "USER_SCRIPT",
+      "runAt": "document_idle",
+      "gm": true
+    },
+    {
+      "id": "wapdf",
+      "dosya": "wapdf.js",
+      "ad": "WhatsApp PDF Önizleme + Numara",
+      "matches": [
+        "https://web.whatsapp.com/*"
+      ],
+      "world": "MAIN",
+      "runAt": "document_start",
+      "gm": false
+    },
+    {
+      "id": "dok",
+      "dosya": "dok.js",
+      "ad": "WhatsApp Özetle (Doktor Okuyucu)",
+      "matches": [
+        "https://web.whatsapp.com/*",
+        "https://example.com/*"
+      ],
+      "world": "MAIN",
+      "runAt": "document_idle",
+      "gm": "main"
+    },
+    {
+      "id": "sanalpos",
+      "dosya": "sanalpos.js",
+      "ad": "Sanal POS: 3D'siz seç + Kart Ekle",
+      "matches": [
+        "https://ssoasos.anadolusigorta.com.tr/*"
+      ],
+      "world": "MAIN",
+      "runAt": "document_idle",
+      "gm": false,
+      "tumCerceve": true
+    },
+    {
+      "id": "ozetkopru",
+      "dosya": "ozetkopru.js",
+      "ad": "Özetle köprüsü (Astra)",
+      "matches": [
+        "https://astra.anadolusigorta.com.tr/*"
+      ],
+      "world": "USER_SCRIPT",
+      "runAt": "document_idle",
+      "gm": true
+    }
   ]
 }
