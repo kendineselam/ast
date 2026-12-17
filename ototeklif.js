@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         Astra Oto Teklif (numara listesiyle)
-// @version      2.9
+// @version      3.0
 // @description  Poliçe numaralarını yapıştırırsın; her biri için yenileme, İLERİ, Seç, SBM OTO, İLERİ x3, Sanal POS ve TEKLİF KAYIT adımlarını sırayla yapar. Poliçeyi kesmez, ödeme onaylamaz.
 // @match        https://astra.anadolusigorta.com.tr/*
 // @run-at       document_idle
@@ -15,6 +15,7 @@
     const CREATE_RE = /\/WebInsurance\.Live\/Production\/Create\/?$/i;   // tam olarak Create sayfası (CreatePolicyView değil)
     const VIEW_RE = /\/Production\/CreatePolicyView/i;           // teklif oluşunca Astra'nın açtığı sayfa
     const CREATE_URL = '/WebInsurance.Live/Production/Create';
+    const MOLA_MS = 3000;   // her numara bitince sıradakine geçmeden önce mola (Astra'yı yormamak için)
     const HOME_URL = '/WebInsurance.Live/home/index';   // her sonraki numarada önce buraya, sonra Create'e
     const KEY = 'otoTeklifDurum';
     const ADIM_MAX = 60000;      // bir adım en çok bu kadar beklenir
@@ -391,7 +392,7 @@
                     D.faz = null;
                     D.sonuc.push(s); D.i++; D.deneme = 0; kaydet();
                     adim('✔ ' + no0 + ' → ' + s.durum);
-                    if (D.calis && D.i < D.liste.length) { adim('Sıradaki numara için Astra ana sayfasına (home/index) gidiyorum'); await bekle(1000); location.href = HOME_URL; return; }
+                    if (D.calis && D.i < D.liste.length) { adim('Sıradaki numara için ' + (MOLA_MS / 1000) + ' sn mola, sonra Astra ana sayfasına (home/index) gidiyorum'); await bekle(MOLA_MS); location.href = HOME_URL; return; }
                     continue;
                 }
                 if (!CREATE_RE.test(location.pathname)) { adim('Ana sayfadayım, Create sayfasını açıyorum'); await bekle(2500); if (D.calis) location.href = CREATE_URL; return; }   // ana sayfadan taze açılış
@@ -415,7 +416,7 @@
                 D.sonuc.push(s); D.i++; D.deneme = 0;
                 adim((s.durum === 'TEKLİF OLDU' ? '✔ ' : s.durum === 'HATA' ? '⚠ ' : '✖ ') + no + ' → ' + s.durum);
                 kaydet(); panelYenile();
-                if (D.calis && D.i < D.liste.length) { adim('Sıradaki numara için Astra ana sayfasına (home/index) gidiyorum'); await bekle(1000); location.href = HOME_URL; return; }   // sonraki numara: Astra'nın başından, taze
+                if (D.calis && D.i < D.liste.length) { adim('Sıradaki numara için ' + (MOLA_MS / 1000) + ' sn mola, sonra Astra ana sayfasına (home/index) gidiyorum'); await bekle(MOLA_MS); location.href = HOME_URL; return; }   // sonraki numara: Astra'nın başından, taze
             }
             if (D.calis && D.i >= D.liste.length) { D.calis = false; D.sebep = 'Bitti. Excel indirildi.'; kaydet(); excelIndir(); }
         } finally { kosuyor = false; panelYenile(); }
