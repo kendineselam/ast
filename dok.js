@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         WhatsApp Özetle (Doktor Bilgi Okuyucu köprüsü)
 // @namespace    http://tampermonkey.net/
-// @version      5.8
+// @version      5.9
 // @description  WhatsApp Web: PDF / resim mesajına sağ tık > "Özetle". Doktor Bilgi Okuyucu gömülü; arka planda otomatik açılır, özet WhatsApp'ın içinde çıkar.
 // @author       Yasinjo Remix
 // @match        https://web.whatsapp.com/*
@@ -642,6 +642,8 @@
         return { ok: true, persons: E.people.map(p => describePerson(p, E.personView)), errors: errors };
     }
     W.__waSummarizeInPage = summarizeInPage;
+    // otoilerle.js "Evet" derse planı Astra sekmesine GM üzerinden taşı
+    try { W.addEventListener('astra-oto-evet', e => { const x = e.detail || {}; if (x.tc) { try { GM_setValue('astraOtoPlan', JSON.stringify({ tc: String(x.tc), ts: Date.now() })); } catch (er) {} } }); } catch (e) {}
 
     if (location.hostname === 'example.com') { if (location.hash === TOOL_HASH) toolSide(); }
     else if (location.hostname === 'web.whatsapp.com') waSide();
@@ -1202,7 +1204,12 @@
             // Astra'daki "yapıştır" kutusu panodan okusun diye özeti sessizce panoya koyar (odağı almaz; izin yoksa sessizce geçer)
             if (lastText) { bekleyenKopya = lastText; denemeKopya(); }
             // Astra sekmesine anında geçsin: köprü (whatsap.js) bu değeri Astra tarafına taşır
-            if (lastText) { try { GM_setValue('astraDoktorOzet', JSON.stringify({ t: lastText, ts: Date.now() })); } catch (e) {} }
+            if (lastText) {
+                const ozTs = Date.now();
+                try { GM_setValue('astraDoktorOzet', JSON.stringify({ t: lastText, ts: ozTs, k: 'wa' })); } catch (e) {}
+                // "Oto ilerlet" sorusu WhatsApp'ta çıksın (otoilerle.js dinler)
+                try { W.dispatchEvent(new CustomEvent('astra-oto-ozet', { detail: { t: lastText, ts: ozTs } })); } catch (e) {}
+            }
             const bs = [];
             if (lastText) bs.push(btn('Hepsini kopyala', '#6c5ce7', () => copy(lastText, () => setStatus('✅ Özet panoya kopyalandı', '#4cd98a'))));
             setFoot(bs, '⚠ işaretli satırlar OCR emin değil: görselle karşılaştır. Satıra tıklayınca kopyalar.');

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Astra WhatsApp Köprüsü
 // @namespace    astra-sade-tema
-// @version      1.8
+// @version      1.9
 // @description  Astra'daki poliçe / makbuz / teklif PDF'lerini WhatsApp Web'de seçtiğin kişiye göndermek için köprü
 // @match        https://astra.anadolusigorta.com.tr/*
 // @match        https://web.whatsapp.com/*
@@ -32,6 +32,10 @@
         const ozetVer = v => { try { const j = JSON.parse(v || 'null'); if (j && j.t && Date.now() - (j.ts || 0) < 30 * 60000) root.setAttribute('data-astra-doktor', JSON.stringify(j)); } catch (e) {} };
         // not: açılışta eski özet alınmaz; yalnızca bu sayfa açıkken WhatsApp'ta yapılan yeni Özetle gelir
         try { GM_addValueChangeListener(OZET, (n, o, yeni) => ozetVer(yeni)); } catch (e) {}
+        // WhatsApp'ta "oto ilerlet: Evet" denince plan buraya düşer; otoilerle.js bu özniteliği izler
+        const planVer = v => { try { const j = JSON.parse(v || 'null'); if (j && j.tc && Date.now() - (j.ts || 0) < 3 * 60000) root.setAttribute('data-astra-oto', JSON.stringify(j)); } catch (e) {} };
+        try { GM_addValueChangeListener('astraOtoPlan', (n, o, yeni) => planVer(yeni)); } catch (e) {}
+        try { planVer(GM_getValue('astraOtoPlan', null)); } catch (e) {}
         window.addEventListener('astra-whatsapp-gonder', () => {
             let sonuc = 'err';
             try {

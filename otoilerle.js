@@ -1,8 +1,9 @@
 // ==UserScript==
 // @name         Astra Oto İlerlet (Özetle sonrası)
-// @version      1.0
+// @version      1.1
 // @description  Doktor özeti gelince Astra'da küçük panel açar: TC'yi yazarsın, "Evet" dersen ürünü seçer (27 > 275 DOKTOR SİGORTASI), TC'yi yazar, EKLE ve İLERİ'ye basar. Sonrasını (DOLDUR vb.) sana bırakır. "Hayır" dersen hiçbir şeye dokunmaz.
 // @match        https://astra.anadolusigorta.com.tr/*
+// @match        https://web.whatsapp.com/*
 // @run-at       document_idle
 // @grant        none
 // ==/UserScript==
@@ -11,6 +12,7 @@
     'use strict';
     if (window.__otoIlerle) return;
     window.__otoIlerle = 1;
+    const WA = location.hostname === 'web.whatsapp.com';
 
     const CREATE_RE = /\/WebInsurance\.Live\/Production\/Create/i;
     const CREATE_URL = '/WebInsurance.Live/Production/Create';
@@ -69,7 +71,7 @@
         const sat = el('div', 'display:flex;gap:8px;margin-top:4px');
         sat.appendChild(btn('Evet, ilerlet', '#16a34a', () => {
             if (!/^\d{11}$/.test(gi.value)) { uy.textContent = 'TC 11 haneli olmalı'; gi.focus(); return; }
-            baslat({ tc: gi.value, ts: g.ts });
+            if (WA) waEvet(gi.value, g.ts); else baslat({ tc: gi.value, ts: g.ts });
         }));
         sat.appendChild(btn('Hayır', '#475569', () => { kapat(); }));
         k.appendChild(sat);
@@ -87,6 +89,7 @@
 
     // ---------- akış ----------
     const dur = () => { if (iptal) throw new Error('__iptal'); };
+    const urunSatiri = li => { const t = (li.textContent || '').replace(/\s+/g, ' ').trim(); return /DOKTOR\s+S[İIiı]GORTASI/i.test(t) && /275\s*\)?$/.test(t); };
     async function urunSec(durum) {
         const u = await bul('#inputProductCode', 15000, gorunur);
         if (!u) throw new Error('Ürün kutusunu bulamadım');
@@ -103,14 +106,21 @@
             let satir = null; const t0 = Date.now();
             while (Date.now() - t0 < 7000 && !satir) {
                 dur();
-                document.querySelectorAll('ul.ui-autocomplete li').forEach(li => { if (!satir && gorunur(li) && li.textContent.indexOf('(' + URUN_KOD + ')') >= 0) satir = li; });
+                document.querySelectorAll('ul.ui-autocomplete li').forEach(li => { if (!satir && gorunur(li) && urunSatiri(li)) satir = li; });
                 if (!satir) await bekle(200);
             }
             if (!satir) continue;
             const hedef = satir.querySelector('div,a') || satir;
             ['mouseover', 'mousemove', 'mousedown', 'mouseup', 'click'].forEach(t => hedef.dispatchEvent(new MouseEvent(t, { bubbles: true, cancelable: true, view: window })));
-            const t1 = Date.now();
-            while (Date.now() - t1 < 5000) { if (u.getAttribute('data-code') === URUN_KOD) return; await bekle(150); }
+            let t1 = Date.now();
+            while (Date.now() - t1 < 2500) { if (u.getAttribute('data-code') === URUN_KOD) return; await bekle(150); }
+            // fare olayları tutmadıysa jQuery UI'ın kendi menüsünden seç
+            try {
+                const j2 = jq(); const ac = j2 && j2(u).data('ui-autocomplete');
+                if (ac && ac.menu) { ac.menu.focus(null, j2(satir)); ac.menu.select(); }
+            } catch (e) { /* olmadı */ }
+            t1 = Date.now();
+            while (Date.now() - t1 < 3000) { if (u.getAttribute('data-code') === URUN_KOD) return; await bekle(150); }
         }
         throw new Error('Ürünü (275) seçemedim');
     }
@@ -160,12 +170,41 @@
         }
     }
 
+    // ---------- WhatsApp tarafı: soru burada sorulur, iş Astra'da yapılır ----------
+    function waEvet(tc, ts) {
+        const k = kutuAc(); k.textContent = '';
+        k.appendChild(el('div', 'font-weight:800;font-size:15px;margin-bottom:6px', '✅ Tamam'));
+        k.appendChild(el('div', 'color:#cbd5e1', 'Astra sekmesine geç, orada ilerletiyorum.'));
+        window.dispatchEvent(new CustomEvent('astra-oto-evet', { detail: { tc: tc, ts: ts } }));
+        setTimeout(kapat, 3500);
+    }
+    if (WA) {
+        window.addEventListener('astra-oto-ozet', e => {
+            const d = e.detail || {};
+            if (!d.t) return;
+            setTimeout(() => soruPaneli({ t: d.t, ts: d.ts }), 2500);   // özet paneli kapanınca soru gelsin
+        });
+        return;
+    }
+
+    // ---------- Astra: WhatsApp'tan "Evet" geldi mi? ----------
+    function planOku() { try { return JSON.parse(document.documentElement.getAttribute('data-astra-oto') || 'null'); } catch (e) { return null; } }
+    function planKontrol() {
+        const p = planOku();
+        if (!p || !p.tc || !p.ts || Date.now() - p.ts > 3 * 60000) return;
+        if (ss('otoYap') === String(p.ts)) return;
+        ss('otoYap', String(p.ts));
+        baslat({ tc: p.tc, ts: p.ts });
+    }
+    new MutationObserver(planKontrol).observe(document.documentElement, { attributes: true, attributeFilter: ['data-astra-oto'] });
+
     // ---------- tetikleyici: özet geldi mi? ----------
     function oku() { try { return JSON.parse(document.documentElement.getAttribute('data-astra-doktor') || 'null'); } catch (e) { return null; } }
     function kontrol() {
         const g = oku();
         if (!g || !g.t || !g.ts) return;
         if (Date.now() - g.ts > 5 * 60000) return;
+        if (g.k === 'wa') return;   // WhatsApp'tan geldiyse soru orada sorulur
         if (ss(K_GOR) === String(g.ts)) return;
         ss(K_GOR, String(g.ts));
         soruPaneli(g);
@@ -178,5 +217,6 @@
         if (p && p.tc && Date.now() - p.ts < 3 * 60000 && CREATE_RE.test(location.pathname)) { ss(K_PLAN, null); yurut(p); return; }
         ss(K_PLAN, null);
     } catch (e) { /* sessizce geç */ }
-    setTimeout(kontrol, 1500);   // sayfa açılırken özet zaten gelmişse
+    setTimeout(kontrol, 1500);
+    setTimeout(planKontrol, 1200);   // Evet daha önce verilmişse   // sayfa açılırken özet zaten gelmişse
 })();

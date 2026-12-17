@@ -86,7 +86,8 @@
       "dosya": "otoilerle.js",
       "ad": "Astra Oto İlerlet (Özetle sonrası)",
       "matches": [
-        "https://astra.anadolusigorta.com.tr/*"
+        "https://astra.anadolusigorta.com.tr/*",
+        "https://web.whatsapp.com/*"
       ],
       "world": "MAIN",
       "runAt": "document_idle",
