@@ -92,6 +92,17 @@
       "world": "MAIN",
       "runAt": "document_idle",
       "gm": false
+    },
+    {
+      "id": "ototeklif",
+      "dosya": "ototeklif.js",
+      "ad": "Astra Oto Teklif (numara listesiyle)",
+      "matches": [
+        "https://astra.anadolusigorta.com.tr/*"
+      ],
+      "world": "MAIN",
+      "runAt": "document_idle",
+      "gm": false
     }
   ]
 }
