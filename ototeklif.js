@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         Astra Oto Teklif (numara listesiyle)
-// @version      1.0
+// @version      1.4
 // @description  Poliçe numaralarını yapıştırırsın; her biri için yenileme, İLERİ, Seç, SBM OTO, İLERİ x3, Sanal POS ve TEKLİF KAYIT adımlarını sırayla yapar. Poliçeyi kesmez, ödeme onaylamaz.
 // @match        https://astra.anadolusigorta.com.tr/*
 // @run-at       document_idle
@@ -74,6 +74,16 @@
         return s && gorunur(s) ? temiz(s.textContent).slice(0, 160) : '';
     }
 
+    // Astra'nın hata/uyarı penceresi (bootbox): TAMAM'a basar, pencere metnini döndürür
+    function bootboxKapat() {
+        const m = Array.from(document.querySelectorAll('.bootbox.modal, .bootbox')).find(gorunur);
+        if (!m) return '';
+        const metin = temiz((m.querySelector('.bootbox-body') || m).textContent);
+        const b = m.querySelector('button[data-bb-handler="ok"]') || m.querySelector('.modal-footer button');
+        if (b) b.click();
+        return metin || 'uyarı penceresi';
+    }
+
     // ---------- tek numara için akış ----------
     async function birNumara(no) {
         // 1) numara + yenileme
@@ -102,10 +112,28 @@
             const l = Array.from(document.querySelectorAll('button[onclick*="CreatePolicyYenileme.Actions.Update"]')).filter(b => gorunur(b) && /^\s*Seç\s*$/i.test(b.textContent));
             return l.find(b => (b.getAttribute('onclick') || '').indexOf("'" + no + "'") > -1) || l[0] || null;
         };
+        // Seç penceresi mutlaka gelmeli; gelmeden hiçbir sonraki adıma geçilmez
+        // (SBM OTO düğmesi sayfada baştan görünür olabilir, ona bakılmaz)
+        let sec = null;
         const tm = Date.now();
-        while (Date.now() - tm < 15000 && !secBul() && !(document.getElementById('astra-sbm-oto') && gorunur(document.getElementById('astra-sbm-oto')))) await bekle(250);
-        const sec = secBul();
-        if (sec) { sec.click(); await islemBitsin(); }
+        while (Date.now() - tm < 40000) {
+            sec = secBul();
+            if (sec) break;
+            if (!D.calis) throw new Error('durduruldu');
+            await bekle(250);
+        }
+        if (!sec) throw new Error('Seç penceresi gelmedi');
+        await bekle(500);                       // pencere tam otursun
+        (secBul() || sec).click();
+        await islemBitsin();
+        // pencere kapanana kadar bekle
+        const tk = Date.now();
+        while (secBul() || document.querySelector('#modal.remodal-is-opened')) {
+            if (Date.now() - tk > 20000) throw new Error('Seç penceresi kapanmadı');
+            if (!D.calis) throw new Error('durduruldu');
+            await bekle(250);
+        }
+        await bekle(500);
         // 5) SBM OTO
         await tikla('#astra-sbm-oto', 30000);
         await islemBitsin();
@@ -129,8 +157,56 @@
         // 8) TEKLİF KAYIT
         await tikla('#btn_TeklifKayit', 30000);
         await islemBitsin();
-        await bekle(1500);
-        return { ad, not: bildirimMetni() };
+        // kayıt sonrası hata/uyarı penceresi çıkarsa TAMAM'a bas
+        let uyari = '';
+        const tu = Date.now();
+        while (Date.now() - tu < 5000) {
+            const m = bootboxKapat();
+            if (m) { uyari = uyari ? uyari + ' | ' + m : m; await bekle(900); await islemBitsin(); continue; }
+            if (uyari) break;
+            await bekle(300);
+        }
+        return { ad, not: bildirimMetni(), uyari };
+    }
+
+    // ---------- Excel (.xlsx) raporu: A = müşteri adı, B = poliçe no, C = ne olduğu ----------
+    const CRC = (() => { const t = []; for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
+    function crc32(b) { let c = 0xFFFFFFFF; for (let i = 0; i < b.length; i++) c = CRC[(c ^ b[i]) & 255] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; }
+    function zipSakla(dosyalar) {
+        const enc = new TextEncoder(), parcalar = [], merkez = []; let ofs = 0;
+        const u16 = v => [v & 255, (v >> 8) & 255], u32 = v => [v & 255, (v >> 8) & 255, (v >> 16) & 255, (v >>> 24) & 255];
+        dosyalar.forEach(f => {
+            const ad = enc.encode(f[0]), veri = enc.encode(f[1]), crc = crc32(veri);
+            const yerel = new Uint8Array([0x50, 0x4b, 3, 4, ...u16(20), ...u16(0x0800), ...u16(0), ...u16(0), ...u16(0x21), ...u32(crc), ...u32(veri.length), ...u32(veri.length), ...u16(ad.length), ...u16(0)]);
+            parcalar.push(yerel, ad, veri);
+            merkez.push(new Uint8Array([0x50, 0x4b, 1, 2, ...u16(20), ...u16(20), ...u16(0x0800), ...u16(0), ...u16(0), ...u16(0x21), ...u32(crc), ...u32(veri.length), ...u32(veri.length), ...u16(ad.length), ...u16(0), ...u16(0), ...u16(0), ...u16(0), ...u32(0), ...u32(ofs)]), ad);
+            ofs += yerel.length + ad.length + veri.length;
+        });
+        let mb = 0; merkez.forEach(x => { mb += x.length; });
+        const son = new Uint8Array([0x50, 0x4b, 5, 6, ...u16(0), ...u16(0), ...u16(dosyalar.length), ...u16(dosyalar.length), ...u32(mb), ...u32(ofs), ...u16(0)]);
+        return new Blob([...parcalar, ...merkez, son], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+    }
+    const xk = v => String(v == null ? '' : v).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])).replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, '');
+    function excelIndir() {
+        if (!D.sonuc || !D.sonuc.length) return;
+        const satirlar = [['Müşteri Adı', 'Poliçe No', 'Durum']].concat(D.sonuc.map(x => [x.ad, x.no,
+            x.durum === 'KAYDEDİLDİ' ? 'Teklif kaydedildi' + (x.not ? ' (' + x.not + ')' : '') : (x.durum === 'UYARI' ? 'UYARI: ' : '') + (x.durum === 'UYARI' ? (x.not || '') : x.durum)]));
+        const harf = ['A', 'B', 'C'];
+        const sat = satirlar.map((r, i) => '<row r="' + (i + 1) + '">' + r.map((v, j) => '<c r="' + harf[j] + (i + 1) + '" t="inlineStr"' + (i === 0 ? ' s="1"' : '') + '><is><t xml:space="preserve">' + xk(v) + '</t></is></c>').join('') + '</row>').join('');
+        const f = [
+            ['[Content_Types].xml', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/></Types>'],
+            ['_rels/.rels', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>'],
+            ['xl/workbook.xml', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="Oto Teklif" sheetId="1" r:id="rId1"/></sheets></workbook>'],
+            ['xl/_rels/workbook.xml.rels', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>'],
+            ['xl/styles.xml', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font></fonts><fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills><borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="2"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/></cellXfs></styleSheet>'],
+            ['xl/worksheets/sheet1.xml', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><cols><col min="1" max="1" width="34" customWidth="1"/><col min="2" max="2" width="18" customWidth="1"/><col min="3" max="3" width="70" customWidth="1"/></cols><sheetData>' + sat + '</sheetData></worksheet>']
+        ];
+        const d = new Date(), z = n => String(n).padStart(2, '0');
+        const ad = 'Oto_Teklif_' + d.getFullYear() + '-' + z(d.getMonth() + 1) + '-' + z(d.getDate()) + '_' + z(d.getHours()) + z(d.getMinutes()) + '.xlsx';
+        const url = URL.createObjectURL(zipSakla(f));
+        const a = document.createElement('a'); a.href = url; a.download = ad; a.style.display = 'none';
+        document.body.appendChild(a); a.click();
+        setTimeout(() => { a.remove(); URL.revokeObjectURL(url); }, 4000);
     }
 
     // ---------- döngü ----------
@@ -139,13 +215,13 @@
         if (kosuyor) return; kosuyor = true;
         try {
             while (D.calis && D.i < D.liste.length) {
-                if (!CREATE_RE.test(location.pathname)) { kaydet(); location.href = CREATE_URL; return; }
+                if (!CREATE_RE.test(location.pathname)) { kaydet(); await bekle(2500); if (D.calis) location.href = CREATE_URL; return; }   // ana sayfadan taze açılış
                 const no = D.liste[D.i];
                 D.deneme = (D.deneme || 0) + 1; kaydet(); panelYenile();
                 let s;
                 if (D.deneme > 2) s = { no, ad: no, durum: 'HATA: sayfa sürekli yenilendi' };
                 else {
-                    try { const r = await birNumara(no); s = { no, ad: r.ad, durum: 'KAYDEDİLDİ', not: r.not }; }
+                    try { const r = await birNumara(no); s = r.uyari ? { no, ad: r.ad, durum: 'UYARI', not: r.uyari.replace(/^Hata\s*:\s*/i, '').slice(0, 110) } : { no, ad: r.ad, durum: 'KAYDEDİLDİ', not: r.not }; }
                     catch (e) {
                         if (!D.calis) { s = null; break; }
                         s = { no, ad: no, durum: 'HATA: ' + (e && e.message || e) };
@@ -154,11 +230,11 @@
                 if (!s) break;
                 D.sonuc.push(s); D.i++; D.deneme = 0;
                 const art = D.sonuc.slice(-3).every(x => /^HATA/.test(x.durum)) && D.sonuc.length >= 3;
-                if (art) { D.calis = false; D.sebep = 'Üst üste 3 hata, durdum.'; }
+                if (art) { D.calis = false; D.sebep = 'Üst üste 3 hata, durdum. Excel indirildi.'; kaydet(); excelIndir(); }
                 kaydet(); panelYenile();
-                if (D.calis && D.i < D.liste.length) { await bekle(1000); location.href = CREATE_URL; return; }
+                if (D.calis && D.i < D.liste.length) { await bekle(1000); location.href = '/'; return; }   // sonraki numara: Astra'nın başından, taze
             }
-            if (D.calis && D.i >= D.liste.length) { D.calis = false; D.sebep = 'Bitti.'; kaydet(); }
+            if (D.calis && D.i >= D.liste.length) { D.calis = false; D.sebep = 'Bitti. Excel indirildi.'; kaydet(); excelIndir(); }
         } finally { kosuyor = false; panelYenile(); }
     }
 
@@ -204,6 +280,8 @@
                     (navigator.clipboard ? navigator.clipboard.writeText(m) : Promise.reject()).then(bitti).catch(() => { const t = el('textarea'); t.value = m; document.body.appendChild(t); t.select(); try { document.execCommand('copy'); } catch (e) { /* geç */ } t.remove(); bitti(); });
                 };
                 sat.appendChild(k);
+                const xb = el('button', 'flex:1;padding:9px;border:0;border-radius:9px;background:#7c3aed;color:#fff;font:700 13px "Segoe UI",Arial,sans-serif;cursor:pointer', 'Excel indir');
+                xb.type = 'button'; xb.id = 'oto-teklif-excel'; xb.onclick = excelIndir; sat.appendChild(xb);
             }
             P.appendChild(sat);
         } else {
@@ -217,8 +295,8 @@
         if (D.sonuc.length) {
             const t = el('div', 'margin-top:8px;border-top:1px solid #334155;padding-top:6px');
             D.sonuc.forEach(s => {
-                const ok = s.durum === 'KAYDEDİLDİ';
-                t.appendChild(el('div', 'padding:2px 0;color:' + (ok ? '#86efac' : '#fca5a5'), (ok ? '✔ ' : '✖ ') + s.no + ' · ' + s.ad + (ok ? '' : ' · ' + s.durum) + (s.not ? ' · ' + s.not : '')));
+                const ok = s.durum === 'KAYDEDİLDİ', uy = s.durum === 'UYARI';
+                t.appendChild(el('div', 'padding:2px 0;color:' + (ok ? '#86efac' : uy ? '#fcd34d' : '#fca5a5'), (ok ? '✔ ' : uy ? '⚠ ' : '✖ ') + s.no + ' · ' + s.ad + (ok ? '' : ' · ' + s.durum) + (s.not ? ' · ' + s.not : '')));
             });
             P.appendChild(t);
         }
