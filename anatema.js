@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Astr
 // @namespace    astra-sade-tema
-// @version      11.8
+// @version      11.9
 // @description  Anadolu Sigorta Astra arayüzünü sadeleştirir, modern ve profesyonel bir görünüm verir
 // @match        https://astra.anadolusigorta.com.tr/*
 // @match        https://asenta.anadolusigorta.com.tr/*
@@ -1087,7 +1087,7 @@ if (/^asenta\./i.test(location.hostname)) {
         let ad = t.name || 'belge.pdf';
         let fh = null;
         // ⚙ Ayarlar: otomatik indirme kapalıysa (teklif / poliçe-makbuz ayrı ayrı) İNDİR'e basınca hangi adla kaydedileceği sorulur
-        if (sor && (V.mode === 'teklif' ? !otoTek : !otoPol)) {
+        if (sor && !(window.__otoKlasor && V.mode === 'teklif') && (V.mode === 'teklif' ? !otoTek : !otoPol)) {
             let sorulduPicker = false;
             if (window.showSaveFilePicker) {
                 try {
@@ -1111,6 +1111,19 @@ if (/^asenta\./i.test(location.hostname)) {
         try {
             const blob = await getBlobForTab(t);
             if (blob) {
+                // Oto Teklif: klasör seçildiyse teklif PDF'i doğrudan oraya yazılır (başka hiçbir yolu etkilemez)
+                if (window.__otoKlasor && V.mode === 'teklif') {
+                    try {
+                        const kd = window.__otoKlasor;
+                        let yaz = ad, n = 1;
+                        const var_ = async x => { try { await kd.getFileHandle(x); return true; } catch (e) { return false; } };
+                        while (await var_(yaz) && n < 50) { n++; yaz = ad.replace(/(\.pdf)?$/i, ' (' + n + ')$1'); }
+                        const fhh = await kd.getFileHandle(yaz, { create: true });
+                        const w = await fhh.createWritable(); await w.write(blob); await w.close();
+                        if (!quiet) vNotify('✔ İndirildi  →  📁 ' + kd.name + '\n' + yaz, 'ok');
+                        return { yer: kd.name, ad: yaz };
+                    } catch (e) { /* klasöre yazılamadı: normal yola devam */ }
+                }
                 if (fh) {
                     const w = await fh.createWritable(); await w.write(blob); await w.close();
                     if (!quiet) vNotify('✔ Kaydedildi\n' + ad, 'ok');

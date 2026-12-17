@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         Astra Oto Teklif (numara listesiyle)
-// @version      1.9
+// @version      2.1
 // @description  Poliçe numaralarını yapıştırırsın; her biri için yenileme, İLERİ, Seç, SBM OTO, İLERİ x3, Sanal POS ve TEKLİF KAYIT adımlarını sırayla yapar. Poliçeyi kesmez, ödeme onaylamaz.
 // @match        https://astra.anadolusigorta.com.tr/*
 // @run-at       document_idle
@@ -25,6 +25,32 @@
     function yaz(d) { try { d.ts = Date.now(); localStorage.setItem(KEY, JSON.stringify(d)); } catch (e) { /* sessizce geç */ } return d; }
     let D = oku() || { liste: [], i: 0, sonuc: [], calis: false, deneme: 0 };
     const kaydet = () => yaz(D);
+
+    // ---------- teklif PDF'lerinin ineceği klasör (panelden seçilir, tarayıcıda hatırlanır) ----------
+    let kh = null, kMesaj = '';
+    const idbAc = () => new Promise((res, rej) => { const r = indexedDB.open('otoTeklifKlasor', 1); r.onupgradeneeded = () => r.result.createObjectStore('k'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
+    async function klasorOku() { try { const db = await idbAc(); return await new Promise(res => { const q = db.transaction('k').objectStore('k').get('dir'); q.onsuccess = () => res(q.result || null); q.onerror = () => res(null); }); } catch (e) { return null; } }
+    async function klasorYaz(h) { try { const db = await idbAc(); await new Promise(res => { const tx = db.transaction('k', 'readwrite'); if (h) tx.objectStore('k').put(h, 'dir'); else tx.objectStore('k').delete('dir'); tx.oncomplete = () => res(); tx.onerror = () => res(); }); } catch (e) { /* geç */ } }
+    async function klasorIzin(iste) {
+        if (!kh) { window.__otoKlasor = null; return false; }
+        try {
+            let p = await kh.queryPermission({ mode: 'readwrite' });
+            if (p !== 'granted' && iste) p = await kh.requestPermission({ mode: 'readwrite' });
+            window.__otoKlasor = p === 'granted' ? kh : null;
+            return p === 'granted';
+        } catch (e) { window.__otoKlasor = null; return false; }
+    }
+    async function klasorSec() {
+        try {
+            const h = await window.showDirectoryPicker({ mode: 'readwrite', id: 'oto-teklif-klasor' });
+            kh = h; await klasorYaz(h); await klasorIzin(true); kMesaj = '';
+        } catch (e) {
+            if (e && e.name !== 'AbortError') kMesaj = 'Bu klasörü Chrome kabul etmedi. İçinde yeni bir klasör aç (örn. Teklifler) onu seç.';
+        }
+        panelYenile();
+    }
+    async function klasorKaldir() { kh = null; window.__otoKlasor = null; await klasorYaz(null); kMesaj = ''; panelYenile(); }
+    async function klasorYukle() { kh = await klasorOku(); await klasorIzin(false); panelYenile(); }
 
     // ---------- yardımcılar ----------
     async function bul(sel, ms, ok) {
@@ -108,6 +134,8 @@
         }
         await bekle(1500);
         // İNDİR "isim sor" modundaysa pencere açmasın: kayıt penceresini kapat, soru gelirse hazır adı kabul et
+        if (kh && !window.__otoKlasor) await klasorIzin(false);
+        adim(window.__otoKlasor ? 'İndirme klasörü: ' + kh.name : 'Klasör seçili değil, normal indirme ayarı kullanılacak');
         const eskiPrompt = window.prompt, sakli = Object.prototype.hasOwnProperty.call(window, 'showSaveFilePicker') ? window.showSaveFilePicker : null;
         window.prompt = (m, d) => d;
         try { Object.defineProperty(window, 'showSaveFilePicker', { value: undefined, configurable: true, writable: true }); } catch (e) { /* geç */ }
@@ -133,13 +161,51 @@
         return dosya;
     }
 
+    // Taze Create sayfasında poliçe no kutusu ürün seçilince açılıyorsa: ürünü seç (27 → DOKTOR SİGORTASI 275)
+    const URUN_ARA = '27', URUN_KOD = '275';
+    const urunSatiri = li => { const t = (li.textContent || '').replace(/\s+/g, ' ').trim(); return /DOKTOR\s+S[İIiı]GORTASI/i.test(t) && /275\s*\)?$/.test(t); };
+    async function urunSec() {
+        const u = await bul('#inputProductCode', 15000, gorunur);
+        if (u.getAttribute('data-code') === URUN_KOD) return;
+        for (let deneme = 0; deneme < 3; deneme++) {
+            u.focus(); u.value = URUN_ARA;
+            const j = jq();
+            try { if (j && j.fn && j.fn.autocomplete) j(u).autocomplete('search', URUN_ARA); } catch (e) { /* olaylarla dene */ }
+            u.dispatchEvent(new Event('input', { bubbles: true }));
+            u.dispatchEvent(new KeyboardEvent('keydown', { key: '7', bubbles: true }));
+            u.dispatchEvent(new KeyboardEvent('keyup', { key: '7', bubbles: true }));
+            let satir = null; const t0 = Date.now();
+            while (Date.now() - t0 < 7000 && !satir) {
+                if (!D.calis) throw new Error('durduruldu');
+                document.querySelectorAll('ul.ui-autocomplete li').forEach(li => { if (!satir && gorunur(li) && urunSatiri(li)) satir = li; });
+                if (!satir) await bekle(200);
+            }
+            if (!satir) continue;
+            const hedef = satir.querySelector('div,a') || satir;
+            ['mouseover', 'mousemove', 'mousedown', 'mouseup', 'click'].forEach(t => hedef.dispatchEvent(new MouseEvent(t, { bubbles: true, cancelable: true, view: window })));
+            let t1 = Date.now();
+            while (Date.now() - t1 < 2500) { if (u.getAttribute('data-code') === URUN_KOD) return; await bekle(150); }
+            try { const j2 = jq(); const ac = j2 && j2(u).data('ui-autocomplete'); if (ac && ac.menu) { ac.menu.focus(null, j2(satir)); ac.menu.select(); } } catch (e) { /* olmadı */ }
+            t1 = Date.now();
+            while (Date.now() - t1 < 3000) { if (u.getAttribute('data-code') === URUN_KOD) return; await bekle(150); }
+        }
+        throw new Error('Ürünü (275) seçemedim');
+    }
+
     let okunan = { no: '', ad: '' };   // hata olsa bile okunan müşteri adı kaybolmasın
 
     // ---------- tek numara için akış ----------
     async function birNumara(no) {
         // 1) numara + yenileme
         adim('Create sayfası açıldı, poliçe no kutusu bekleniyor');
-        const g = await bul('#inputPolicyNo', 30000, gorunur);
+        let g = null;
+        try { g = await bul('#inputPolicyNo', 6000, gorunur); } catch (e) { if (!D.calis) throw e; }
+        if (!g) {
+            adim('Poliçe no kutusu görünmüyor, ürünü seçiyorum (27 → 275)');
+            await urunSec();
+            await jqBosta(700, 10000);
+            g = await bul('#inputPolicyNo', 30000, gorunur);
+        }
         degerYaz(g, no);
         adim('Poliçe no yazıldı: ' + no);
         await bekle(300);
@@ -335,80 +401,94 @@
     }
 
     // ---------- panel ----------
-    let P = null, tab = null, acik = false;
+    let P = null, tab = null, acik = false, gizli = false;
     function el(tag, css, txt) { const e = document.createElement(tag); if (css) e.style.cssText = css; if (txt != null) e.textContent = txt; return e; }
     function tabKur() {
         if (tab && document.body.contains(tab)) return;
-        tab = el('button', 'position:fixed;left:0;bottom:90px;z-index:2147483645;padding:8px 10px;border:0;border-radius:0 10px 10px 0;background:#0f766e;color:#fff;font:700 12px "Segoe UI",Arial,sans-serif;cursor:pointer;opacity:.85', '📋 Oto Teklif');
+        tab = el('button', 'position:fixed;left:0;bottom:90px;z-index:2147483645;padding:5px 8px;border:0;border-radius:0 8px 8px 0;background:#0f766e;color:#fff;font:700 11px "Segoe UI",Arial,sans-serif;cursor:pointer;opacity:.85', '📋 Oto Teklif');
         tab.type = 'button'; tab.id = 'oto-teklif-tab';
-        tab.onclick = () => { acik = !acik; panelYenile(); };
+        tab.onclick = () => { acik = !acik; gizli = false; panelYenile(); };
         document.body.appendChild(tab);
     }
     function panelYenile() {
         tabKur();
-        if (!acik && !(D.calis)) { if (P) { P.remove(); P = null; } return; }
+        if (gizli || (!acik && !(D.calis))) { if (P) { P.remove(); P = null; } return; }
         if (!P || !document.body.contains(P)) {
-            P = el('div', 'position:fixed;left:12px;bottom:130px;z-index:2147483646;width:380px;max-height:70vh;overflow:auto;background:#0f172a;color:#fff;border:2px solid #2dd4bf;border-radius:14px;padding:12px 14px;font:13px/1.45 "Segoe UI",Arial,sans-serif;box-shadow:0 8px 28px rgba(0,0,0,.5)');
+            P = el('div', 'position:fixed;left:10px;bottom:125px;z-index:2147483646;width:285px;max-height:62vh;overflow:auto;background:#0f172a;color:#fff;border:2px solid #2dd4bf;border-radius:12px;padding:9px 11px;font:12px/1.4 "Segoe UI",Arial,sans-serif;box-shadow:0 8px 28px rgba(0,0,0,.5)');
             P.id = 'oto-teklif-panel'; document.body.appendChild(P);
         }
         P.textContent = '';
-        P.appendChild(el('div', 'font-weight:800;font-size:15px;margin-bottom:6px', '📋 Oto Teklif'));
+        const bas = el('div', 'display:flex;justify-content:space-between;align-items:center;margin-bottom:4px');
+        bas.appendChild(el('div', 'font-weight:800;font-size:13px', '📋 Oto Teklif'));
+        const kp = el('button', 'border:0;background:transparent;color:#94a3b8;font:700 14px Arial;cursor:pointer;padding:0 4px', '–'); kp.type = 'button'; kp.title = 'Küçült (çalışmayı durdurmaz)';
+        kp.onclick = () => { acik = false; gizli = true; if (P) { P.remove(); P = null; } }; bas.appendChild(kp);
+        P.appendChild(bas);
         const calisiyor = !!D.calis;
+        const kSat = el('div', 'margin:2px 0 6px;display:flex;gap:5px;align-items:center;flex-wrap:wrap;color:#cbd5e1;font-size:11px');
+        kSat.appendChild(el('span', 'flex:1;min-width:120px', kh ? ('📁 Teklifler: ' + kh.name + (window.__otoKlasor ? '' : ' (izin istenecek)')) : '📁 Klasör seçilmedi (normal indirme ayarı kullanılır)'));
         if (!calisiyor) {
-            const ta = el('textarea', 'width:100%;box-sizing:border-box;height:90px;border-radius:8px;border:1px solid #334155;background:#1e293b;color:#fff;padding:6px 8px;font:600 13px Consolas,monospace');
+            const kb = el('button', 'padding:4px 7px;border:0;border-radius:7px;background:#0ea5e9;color:#fff;font:700 11px "Segoe UI",Arial,sans-serif;cursor:pointer', kh ? 'Değiştir' : 'Klasör seç');
+            kb.type = 'button'; kb.id = 'oto-teklif-klasor'; kb.onclick = klasorSec; kSat.appendChild(kb);
+            if (kh) { const kk = el('button', 'padding:4px 7px;border:0;border-radius:7px;background:#475569;color:#fff;font:700 11px "Segoe UI",Arial,sans-serif;cursor:pointer', 'Kaldır'); kk.type = 'button'; kk.onclick = klasorKaldir; kSat.appendChild(kk); }
+        }
+        P.appendChild(kSat);
+        if (kMesaj) P.appendChild(el('div', 'color:#fbbf24;font-size:12px;margin-bottom:6px', kMesaj));
+        if (!calisiyor) {
+            const ta = el('textarea', 'width:100%;box-sizing:border-box;height:52px;border-radius:7px;border:1px solid #334155;background:#1e293b;color:#fff;padding:4px 6px;font:600 12px Consolas,monospace');
             ta.placeholder = 'Poliçe numaralarını yapıştır (her satıra bir tane)'; ta.id = 'oto-teklif-liste';
             P.appendChild(ta);
-            const sat = el('div', 'display:flex;gap:8px;margin-top:8px');
-            const b = el('button', 'flex:1;padding:9px;border:0;border-radius:9px;background:#16a34a;color:#fff;font:700 13px "Segoe UI",Arial,sans-serif;cursor:pointer', 'Başlat');
+            const sat = el('div', 'display:flex;gap:5px;margin-top:6px');
+            const b = el('button', 'flex:1;padding:6px 4px;border:0;border-radius:8px;background:#16a34a;color:#fff;font:700 12px "Segoe UI",Arial,sans-serif;cursor:pointer', 'Başlat');
             b.type = 'button'; b.id = 'oto-teklif-basla';
-            b.onclick = () => {
+            b.onclick = async () => {
+                if (kh) await klasorIzin(true);   // izin sorusu tıklama anında çıksın
                 const l = Array.from(new Set((ta.value.match(/\d{6,}/g) || [])));
                 if (!l.length) { ta.style.borderColor = '#ef4444'; return; }
-                D = { liste: l, i: 0, sonuc: [], calis: true, deneme: 0 }; kaydet(); panelYenile(); dongu();
+                gizli = false; D = { liste: l, i: 0, sonuc: [], calis: true, deneme: 0 }; kaydet(); panelYenile(); dongu();
             };
             sat.appendChild(b);
             if (D.sonuc.length) {
-                const k = el('button', 'flex:1;padding:9px;border:0;border-radius:9px;background:#2563eb;color:#fff;font:700 13px "Segoe UI",Arial,sans-serif;cursor:pointer', 'Sonucu kopyala');
+                const k = el('button', 'flex:1;padding:6px 4px;border:0;border-radius:8px;background:#2563eb;color:#fff;font:700 11px "Segoe UI",Arial,sans-serif;cursor:pointer', 'Kopyala');
                 k.type = 'button';
                 k.onclick = () => {
                     const m = D.sonuc.map(s => [s.ad, s.no, s.durum + ' – ' + (s.ac || '')].join('\t')).join('\n');
-                    const bitti = () => { k.textContent = '✔ Kopyalandı'; setTimeout(() => { k.textContent = 'Sonucu kopyala'; }, 1800); };
+                    const bitti = () => { k.textContent = '✔ Kopyalandı'; setTimeout(() => { k.textContent = 'Kopyala'; }, 1800); };
                     (navigator.clipboard ? navigator.clipboard.writeText(m) : Promise.reject()).then(bitti).catch(() => { const t = el('textarea'); t.value = m; document.body.appendChild(t); t.select(); try { document.execCommand('copy'); } catch (e) { /* geç */ } t.remove(); bitti(); });
                 };
                 sat.appendChild(k);
-                const xb = el('button', 'flex:1;padding:9px;border:0;border-radius:9px;background:#7c3aed;color:#fff;font:700 13px "Segoe UI",Arial,sans-serif;cursor:pointer', 'Excel indir');
+                const xb = el('button', 'flex:1;padding:6px 4px;border:0;border-radius:8px;background:#7c3aed;color:#fff;font:700 11px "Segoe UI",Arial,sans-serif;cursor:pointer', 'Excel indir');
                 xb.type = 'button'; xb.id = 'oto-teklif-excel'; xb.onclick = excelIndir; sat.appendChild(xb);
             }
             P.appendChild(sat);
         } else {
             P.appendChild(el('div', 'color:#5eead4;font-weight:700', 'Çalışıyor: ' + Math.min(D.i + 1, D.liste.length) + ' / ' + D.liste.length + ' → ' + D.liste[D.i]));
-            const d = el('button', 'margin-top:8px;padding:9px;width:100%;border:0;border-radius:9px;background:#dc2626;color:#fff;font:700 13px "Segoe UI",Arial,sans-serif;cursor:pointer', 'Durdur');
+            const d = el('button', 'margin-top:6px;padding:6px;width:100%;border:0;border-radius:8px;background:#dc2626;color:#fff;font:700 12px "Segoe UI",Arial,sans-serif;cursor:pointer', 'Durdur');
             d.type = 'button'; d.id = 'oto-teklif-durdur';
             d.onclick = () => { D.calis = false; D.sebep = 'Durdurdun.'; kaydet(); panelYenile(); };
             P.appendChild(d);
         }
         if (D.gunluk && D.gunluk.length) {
-            const g = el('div', 'margin-top:8px;max-height:150px;overflow:auto;background:#020617;border:1px solid #1e293b;border-radius:8px;padding:6px 8px;font:11px/1.5 Consolas,monospace;color:#cbd5e1');
+            const g = el('div', 'margin-top:8px;max-height:84px;overflow:auto;background:#020617;border:1px solid #1e293b;border-radius:7px;padding:4px 6px;font:10.5px/1.4 Consolas,monospace;color:#cbd5e1');
             g.id = 'oto-teklif-gunluk';
-            D.gunluk.slice(-14).forEach(x => g.appendChild(el('div', '', x)));
+            D.gunluk.slice(-8).forEach(x => g.appendChild(el('div', '', x)));
             P.appendChild(g); g.scrollTop = g.scrollHeight;
         }
         if (!calisiyor && D.sebep) P.appendChild(el('div', 'margin-top:8px;color:#fbbf24;font-weight:700', D.sebep));
         if (D.sonuc.length) {
-            const t = el('div', 'margin-top:8px;border-top:1px solid #334155;padding-top:6px');
+            const t = el('div', 'margin-top:6px;border-top:1px solid #334155;padding-top:4px;max-height:90px;overflow:auto;font-size:11px');
             D.sonuc.forEach(s => {
                 const ok = s.durum === 'TEKLİF OLDU', uy = s.durum === 'HATA';
                 t.appendChild(el('div', 'padding:2px 0;color:' + (ok ? '#86efac' : uy ? '#fcd34d' : '#fca5a5'), (ok ? '✔ ' : uy ? '⚠ ' : '✖ ') + s.no + ' · ' + s.ad + ' · ' + s.durum + ' – ' + (s.ac || '')));
             });
             P.appendChild(t);
         }
-        P.appendChild(el('div', 'margin-top:8px;color:#94a3b8;font-size:11px', 'Poliçe kesmez, ödeme onaylamaz. Teklifi kaydedip sonrakine geçer.'));
+        P.appendChild(el('div', 'margin-top:5px;color:#64748b;font-size:10px', 'Poliçe kesmez, ödeme onaylamaz.'));
     }
 
     // ---------- açılış ----------
     function basla() {
         if (!document.body) { setTimeout(basla, 200); return; }
-        tabKur();
+        tabKur(); klasorYukle();
         const taze = D.calis && Date.now() - (D.ts || 0) < 3 * 60 * 1000;
         if (D.calis && !taze) { D.calis = false; D.sebep = 'Yarıda kalmıştı, durdu.'; kaydet(); }
         if (D.calis) { acik = true; panelYenile(); dongu(); } else panelYenile();
