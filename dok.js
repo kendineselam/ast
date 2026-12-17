@@ -643,7 +643,7 @@
     }
     W.__waSummarizeInPage = summarizeInPage;
     // otoilerle.js "Evet" derse planı Astra sekmesine GM üzerinden taşı
-    try { W.addEventListener('astra-oto-evet', e => { const x = e.detail || {}; if (x.tc) { try { GM_setValue('astraOtoPlan', JSON.stringify({ tc: String(x.tc), ts: Date.now() })); } catch (er) {} } }); } catch (e) {}
+    try { W.addEventListener('astra-oto-evet', e => { const x = e.detail || {}; if (x.tc) { try { GM_setValue('astraOtoPlan', JSON.stringify({ tc: String(x.tc), tur: String(x.tur || ''), ts: Date.now() })); } catch (er) {} } }); } catch (e) {}
 
     if (location.hostname === 'example.com') { if (location.hash === TOOL_HASH) toolSide(); }
     else if (location.hostname === 'web.whatsapp.com') waSide();
@@ -1207,8 +1207,14 @@
             if (lastText) {
                 const ozTs = Date.now();
                 try { GM_setValue('astraDoktorOzet', JSON.stringify({ t: lastText, ts: ozTs, k: 'wa' })); } catch (e) {}
-                // "Oto ilerlet" sorusu WhatsApp'ta çıksın (otoilerle.js dinler)
-                try { W.dispatchEvent(new CustomEvent('astra-oto-ozet', { detail: { t: lastText, ts: ozTs } })); } catch (e) {}
+                // 2 sn "Astra'dan DOLDUR'a bas" yazıp kapanır, aynı yere "Oto ilerlet" sorusu (otoilerle.js) gelir
+                setStatus('✅ Bilgileri aldım. Astra\'dan DOLDUR\'a bas', '#4cd98a');
+                let konum = { x: 0, y: 0 };
+                try { const r = panel.getBoundingClientRect(); konum = { x: Math.round(r.left), y: Math.round(r.top) }; } catch (e) {}
+                setTimeout(() => {
+                    closePanel();
+                    try { W.dispatchEvent(new CustomEvent('astra-oto-ozet', { detail: { t: lastText, ts: ozTs, x: konum.x, y: konum.y } })); } catch (e) {}
+                }, 2000);
             }
             const bs = [];
             if (lastText) bs.push(btn('Hepsini kopyala', '#6c5ce7', () => copy(lastText, () => setStatus('✅ Özet panoya kopyalandı', '#4cd98a'))));
