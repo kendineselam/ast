@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         Astra Oto Teklif (numara listesiyle)
-// @version      2.8
+// @version      2.9
 // @description  Poliçe numaralarını yapıştırırsın; her biri için yenileme, İLERİ, Seç, SBM OTO, İLERİ x3, Sanal POS ve TEKLİF KAYIT adımlarını sırayla yapar. Poliçeyi kesmez, ödeme onaylamaz.
 // @match        https://astra.anadolusigorta.com.tr/*
 // @run-at       document_idle
@@ -481,6 +481,12 @@
                 xb.type = 'button'; xb.id = 'oto-teklif-excel'; xb.onclick = excelIndir; sat.appendChild(xb);
             }
             P.appendChild(sat);
+            if (D.sonuc.length || (D.gunluk && D.gunluk.length) || D.sebep) {
+                const tm = el('button', 'margin-top:5px;padding:4px 8px;border:0;border-radius:7px;background:#475569;color:#fff;font:700 11px "Segoe UI",Arial,sans-serif;cursor:pointer;width:100%', '🗑 Temizle (günlük + sonuçlar)');
+                tm.type = 'button'; tm.id = 'oto-teklif-temizle';
+                tm.onclick = () => { D = { liste: [], i: 0, sonuc: [], calis: false, deneme: 0 }; kaydet(); panelYenile(); };
+                P.appendChild(tm);
+            }
         } else {
             P.appendChild(el('div', 'color:#5eead4;font-weight:700', 'Çalışıyor: ' + Math.min(D.i + 1, D.liste.length) + ' / ' + D.liste.length + ' → ' + D.liste[D.i]));
             const d = el('button', 'margin-top:6px;padding:6px;width:100%;border:0;border-radius:8px;background:#dc2626;color:#fff;font:700 12px "Segoe UI",Arial,sans-serif;cursor:pointer', 'Durdur');
