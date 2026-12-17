@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         Astra Oto Teklif (numara listesiyle)
-// @version      2.1
+// @version      2.3
 // @description  Poliçe numaralarını yapıştırırsın; her biri için yenileme, İLERİ, Seç, SBM OTO, İLERİ x3, Sanal POS ve TEKLİF KAYIT adımlarını sırayla yapar. Poliçeyi kesmez, ödeme onaylamaz.
 // @match        https://astra.anadolusigorta.com.tr/*
 // @run-at       document_idle
@@ -27,18 +27,19 @@
     const kaydet = () => yaz(D);
 
     // ---------- teklif PDF'lerinin ineceği klasör (panelden seçilir, tarayıcıda hatırlanır) ----------
-    let kh = null, kMesaj = '';
+    let kh = null, kMesaj = '', kIzin = false;   // window.__otoKlasor yalnız Oto Teklif indirirken açılır: elle indirmeleri etkilemez
     const idbAc = () => new Promise((res, rej) => { const r = indexedDB.open('otoTeklifKlasor', 1); r.onupgradeneeded = () => r.result.createObjectStore('k'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
     async function klasorOku() { try { const db = await idbAc(); return await new Promise(res => { const q = db.transaction('k').objectStore('k').get('dir'); q.onsuccess = () => res(q.result || null); q.onerror = () => res(null); }); } catch (e) { return null; } }
     async function klasorYaz(h) { try { const db = await idbAc(); await new Promise(res => { const tx = db.transaction('k', 'readwrite'); if (h) tx.objectStore('k').put(h, 'dir'); else tx.objectStore('k').delete('dir'); tx.oncomplete = () => res(); tx.onerror = () => res(); }); } catch (e) { /* geç */ } }
     async function klasorIzin(iste) {
-        if (!kh) { window.__otoKlasor = null; return false; }
+        window.__otoKlasor = null; kIzin = false;
+        if (!kh) return false;
         try {
             let p = await kh.queryPermission({ mode: 'readwrite' });
             if (p !== 'granted' && iste) p = await kh.requestPermission({ mode: 'readwrite' });
-            window.__otoKlasor = p === 'granted' ? kh : null;
-            return p === 'granted';
-        } catch (e) { window.__otoKlasor = null; return false; }
+            kIzin = p === 'granted';
+            return kIzin;
+        } catch (e) { return false; }
     }
     async function klasorSec() {
         try {
@@ -49,7 +50,7 @@
         }
         panelYenile();
     }
-    async function klasorKaldir() { kh = null; window.__otoKlasor = null; await klasorYaz(null); kMesaj = ''; panelYenile(); }
+    async function klasorKaldir() { kh = null; kIzin = false; window.__otoKlasor = null; await klasorYaz(null); kMesaj = ''; panelYenile(); }
     async function klasorYukle() { kh = await klasorOku(); await klasorIzin(false); panelYenile(); }
 
     // ---------- yardımcılar ----------
@@ -134,8 +135,9 @@
         }
         await bekle(1500);
         // İNDİR "isim sor" modundaysa pencere açmasın: kayıt penceresini kapat, soru gelirse hazır adı kabul et
-        if (kh && !window.__otoKlasor) await klasorIzin(false);
-        adim(window.__otoKlasor ? 'İndirme klasörü: ' + kh.name : 'Klasör seçili değil, normal indirme ayarı kullanılacak');
+        if (kh && !kIzin) await klasorIzin(false);
+        if (kh && kIzin) window.__otoKlasor = kh;   // yalnız bu indirme için
+        adim(window.__otoKlasor ? 'İndirme klasörü: ' + kh.name : 'Klasör seçili değil/izin yok, normal indirme ayarı kullanılacak');
         const eskiPrompt = window.prompt, sakli = Object.prototype.hasOwnProperty.call(window, 'showSaveFilePicker') ? window.showSaveFilePicker : null;
         window.prompt = (m, d) => d;
         try { Object.defineProperty(window, 'showSaveFilePicker', { value: undefined, configurable: true, writable: true }); } catch (e) { /* geç */ }
@@ -151,6 +153,7 @@
                 await bekle(150);
             }
         } finally {
+            window.__otoKlasor = null;   // elle yapılan indirmeler eskisi gibi
             window.prompt = eskiPrompt;
             try { delete window.showSaveFilePicker; if (sakli) window.showSaveFilePicker = sakli; } catch (e) { /* geç */ }
         }
@@ -161,59 +164,27 @@
         return dosya;
     }
 
-    // Taze Create sayfasında poliçe no kutusu ürün seçilince açılıyorsa: ürünü seç (27 → DOKTOR SİGORTASI 275)
-    const URUN_ARA = '27', URUN_KOD = '275';
-    const urunSatiri = li => { const t = (li.textContent || '').replace(/\s+/g, ' ').trim(); return /DOKTOR\s+S[İIiı]GORTASI/i.test(t) && /275\s*\)?$/.test(t); };
-    async function urunSec() {
-        const u = await bul('#inputProductCode', 15000, gorunur);
-        if (u.getAttribute('data-code') === URUN_KOD) return;
-        for (let deneme = 0; deneme < 3; deneme++) {
-            u.focus(); u.value = URUN_ARA;
-            const j = jq();
-            try { if (j && j.fn && j.fn.autocomplete) j(u).autocomplete('search', URUN_ARA); } catch (e) { /* olaylarla dene */ }
-            u.dispatchEvent(new Event('input', { bubbles: true }));
-            u.dispatchEvent(new KeyboardEvent('keydown', { key: '7', bubbles: true }));
-            u.dispatchEvent(new KeyboardEvent('keyup', { key: '7', bubbles: true }));
-            let satir = null; const t0 = Date.now();
-            while (Date.now() - t0 < 7000 && !satir) {
-                if (!D.calis) throw new Error('durduruldu');
-                document.querySelectorAll('ul.ui-autocomplete li').forEach(li => { if (!satir && gorunur(li) && urunSatiri(li)) satir = li; });
-                if (!satir) await bekle(200);
-            }
-            if (!satir) continue;
-            const hedef = satir.querySelector('div,a') || satir;
-            ['mouseover', 'mousemove', 'mousedown', 'mouseup', 'click'].forEach(t => hedef.dispatchEvent(new MouseEvent(t, { bubbles: true, cancelable: true, view: window })));
-            let t1 = Date.now();
-            while (Date.now() - t1 < 2500) { if (u.getAttribute('data-code') === URUN_KOD) return; await bekle(150); }
-            try { const j2 = jq(); const ac = j2 && j2(u).data('ui-autocomplete'); if (ac && ac.menu) { ac.menu.focus(null, j2(satir)); ac.menu.select(); } } catch (e) { /* olmadı */ }
-            t1 = Date.now();
-            while (Date.now() - t1 < 3000) { if (u.getAttribute('data-code') === URUN_KOD) return; await bekle(150); }
-        }
-        throw new Error('Ürünü (275) seçemedim');
-    }
-
     let okunan = { no: '', ad: '' };   // hata olsa bile okunan müşteri adı kaybolmasın
 
     // ---------- tek numara için akış ----------
     async function birNumara(no) {
         // 1) numara + yenileme
         adim('Create sayfası açıldı, poliçe no kutusu bekleniyor');
-        let g = null;
-        try { g = await bul('#inputPolicyNo', 6000, gorunur); } catch (e) { if (!D.calis) throw e; }
-        if (!g) {
-            adim('Poliçe no kutusu görünmüyor, ürünü seçiyorum (27 → 275)');
-            await urunSec();
-            await jqBosta(700, 10000);
-            g = await bul('#inputPolicyNo', 30000, gorunur);
-        }
+        const g = await bul('#inputPolicyNo', 30000, gorunur);
         degerYaz(g, no);
         adim('Poliçe no yazıldı: ' + no);
         await bekle(300);
         const yen = await bul('a[onclick*="ClickedRenewal"]', 10000, gorunur);
         yen.click();
         adim('🔄 yenilemeye bastım, 5 sn bekliyorum');
-        await bekle(5000);                      // sen 5-10 sn dedin
+        // bu sırada "Bilgi" penceresi çıkarsa (örn. "son 30 gün kala yenileme yapılabilir") TAMAM'a bas, numarayı atla
+        const bilgiKontrol = () => {
+            const m = bootboxKapat();
+            if (m) { adim('Bilgi penceresi: ' + m.slice(0, 90) + ' → TAMAM, bu numara atlanıyor'); throw new Error(m.replace(/^Hata\s*:\s*/i, '')); }
+        };
+        for (let k = 0; k < 17; k++) { bilgiKontrol(); await bekle(300); }   // ~5 sn
         await islemBitsin();
+        bilgiKontrol(); await bekle(1200); bilgiKontrol();
         // 2) müşteri adı (tablo asla boş kalmaz; yine de boşsa numara)
         let ad = '';
         const t0 = Date.now();
@@ -425,7 +396,7 @@
         P.appendChild(bas);
         const calisiyor = !!D.calis;
         const kSat = el('div', 'margin:2px 0 6px;display:flex;gap:5px;align-items:center;flex-wrap:wrap;color:#cbd5e1;font-size:11px');
-        kSat.appendChild(el('span', 'flex:1;min-width:120px', kh ? ('📁 Teklifler: ' + kh.name + (window.__otoKlasor ? '' : ' (izin istenecek)')) : '📁 Klasör seçilmedi (normal indirme ayarı kullanılır)'));
+        kSat.appendChild(el('span', 'flex:1;min-width:120px', kh ? ('📁 Teklifler: ' + kh.name + (kIzin ? '' : ' (izin istenecek)')) : '📁 Klasör seçilmedi (normal indirme ayarı kullanılır)'));
         if (!calisiyor) {
             const kb = el('button', 'padding:4px 7px;border:0;border-radius:7px;background:#0ea5e9;color:#fff;font:700 11px "Segoe UI",Arial,sans-serif;cursor:pointer', kh ? 'Değiştir' : 'Klasör seç');
             kb.type = 'button'; kb.id = 'oto-teklif-klasor'; kb.onclick = klasorSec; kSat.appendChild(kb);
