@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         Astra Oto İlerlet (Özetle sonrası)
-// @version      1.4
+// @version      1.5
 // @description  Doktor özeti gelince panel sorar: TC + TIBBİ/HEKİM. "Evet" dersen Astra'da ürünü (275) seçer, TC'yi yazar, EKLE, İLERİ, TIBBİ/HEKİM ve DOLDUR'a basar. Poliçeyi kesmez, ödeme yapmaz. "Hayır" dersen hiçbir şeye dokunmaz.
 // @match        https://astra.anadolusigorta.com.tr/*
 // @match        https://web.whatsapp.com/*
@@ -184,8 +184,23 @@
         if (!bt) throw new Error('DOLDUR düğmesini bulamadım');
         bt.click();
         await bekle(1500); await bosta(1500, 20000); dur();
+        dur();
+        await kurumHayir(durum);
         if (plan.uz) await uzmanlikSec(plan.uz, durum);
     }
+    // "BİRDEN ÇOK KURUMDA ÇALIŞIYOR MU?" sorusu hep Hayır gelsin (Evet'se sen değiştirirsin)
+    async function kurumHayir(durum) {
+        const t = document.getElementById('productQuestionsTable'); if (!t) return;
+        const td = [].slice.call(t.querySelectorAll('td.col-question-name')).find(x => /birden\s+cok\s+kurum/.test(TRF(x.textContent)));
+        if (!td) { notlar.push('Birden çok kurum sorusunu bulamadım'); return; }
+        durum('Birden çok kurum: Hayır…');
+        const tr = td.closest('tr') || td.parentElement;
+        let h = tr.querySelector('input[type="radio"][value="H"]');
+        if (!h) { let n = td.nextElementSibling; while (n && !h) { h = n.matches && n.matches('input[type="radio"][value="H"]') ? n : (n.querySelector && n.querySelector('input[type="radio"][value="H"]')); n = n.nextElementSibling; } }
+        if (!h) { notlar.push('Birden çok kurum: Hayır düğmesini bulamadım'); return; }
+        if (!h.checked) { h.click(); await bekle(500); await bosta(800, 8000); }
+    }
+    const notlar = [];
     const TRF = x => String(x || '').replace(/[İIı]/g, 'i').toLowerCase().replace(/ç/g, 'c').replace(/ğ/g, 'g').replace(/ö/g, 'o').replace(/ş/g, 's').replace(/ü/g, 'u').replace(/\s+/g, ' ').trim();
     function uzSelect() {   // UZMANLIK ALANI satırındaki select2 (yoksa "PRATİSYEN HEKİM" seçeneği olan)
         const t = document.getElementById('productQuestionsTable'); if (!t) return null;
@@ -232,8 +247,8 @@
         const durum = ilerlemePaneli();
         try {
             await akis(plan, durum);
-            durum('✅ Tamam: seçildi ve dolduruldu. Kontrol et.');
-            setTimeout(kapat, 4000);
+            durum('✅ Tamam: seçildi ve dolduruldu. Kontrol et.' + (notlar.length ? ' ⚠ ' + notlar.join('; ') : ''));
+            setTimeout(kapat, notlar.length ? 9000 : 4000);
         } catch (e) {
             if (String(e && e.message) === '__iptal') return;
             durum('⚠ ' + ((e && e.message) || e) + '. Gerisini sen yap.');
