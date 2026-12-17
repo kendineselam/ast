@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         Astra Oto Teklif (numara listesiyle)
-// @version      4.0
+// @version      4.1
 // @description  Poliçe numaralarını yapıştırırsın; her biri için yenileme, İLERİ, Seç, SBM OTO, İLERİ x3, Sanal POS ve TEKLİF KAYIT adımlarını sırayla yapar. Poliçeyi kesmez, ödeme onaylamaz.
 // @match        https://astra.anadolusigorta.com.tr/*
 // @run-at       document_idle
@@ -162,11 +162,11 @@
             }
             if (!fab) { adim('Teklif düğmesi henüz çıkmadı (Evrak listesinde Teklif yok), bekliyorum (' + deneme + '/25)'); continue; }
             adim(deneme === 1 ? 'Teklif düğmesi çıktı, 7 sn bekleyip basacağım' : 'PDF henüz hazır değil, 3 sn sonra tekrar basacağım (' + deneme + '/25)');
-            // Evrak listesinde TEKLİF kartı (Teklif no ile) görünmeden basma
+            // İlk basışta liste henüz açılmamış olur (düğme açar); TAMAM'dan sonraki basışlarda TEKLİF kartı görünmeden basma
             const kartVar = () => !!document.querySelector('#carouselImages li.astra-doc-teklif .thumbnail > a');
             const tk = Date.now();
-            while (!kartVar() && Date.now() - tk < 60000) { if (!D.calis) throw new Error('durduruldu'); await bekle(300); }
-            adim(kartVar() ? 'Evrak listesinde TEKLİF kartı var' : 'TEKLİF kartı 60 sn içinde gelmedi, yine de basıyorum');
+            while (deneme > 1 && !kartVar() && Date.now() - tk < 60000) { if (!D.calis) throw new Error('durduruldu'); await bekle(300); }
+            if (deneme > 1) adim(kartVar() ? 'Evrak listesinde TEKLİF kartı var' : 'TEKLİF kartı 60 sn içinde gelmedi, yine de basıyorum');
             await bekle(deneme === 1 ? 7000 : 3000);
             fab.click();
             adim('📄 Teklif düğmesine bastım, teklif hazırlanıyor');
