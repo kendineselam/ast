@@ -80,6 +80,17 @@
       "world": "USER_SCRIPT",
       "runAt": "document_idle",
       "gm": true
+    },
+    {
+      "id": "otoilerle",
+      "dosya": "otoilerle.js",
+      "ad": "Astra Oto İlerlet (Özetle sonrası)",
+      "matches": [
+        "https://astra.anadolusigorta.com.tr/*"
+      ],
+      "world": "MAIN",
+      "runAt": "document_idle",
+      "gm": false
     }
   ]
 }

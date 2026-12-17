@@ -1,0 +1,182 @@
+// ==UserScript==
+// @name         Astra Oto İlerlet (Özetle sonrası)
+// @version      1.0
+// @description  Doktor özeti gelince Astra'da küçük panel açar: TC'yi yazarsın, "Evet" dersen ürünü seçer (27 > 275 DOKTOR SİGORTASI), TC'yi yazar, EKLE ve İLERİ'ye basar. Sonrasını (DOLDUR vb.) sana bırakır. "Hayır" dersen hiçbir şeye dokunmaz.
+// @match        https://astra.anadolusigorta.com.tr/*
+// @run-at       document_idle
+// @grant        none
+// ==/UserScript==
+
+(function () {
+    'use strict';
+    if (window.__otoIlerle) return;
+    window.__otoIlerle = 1;
+
+    const CREATE_RE = /\/WebInsurance\.Live\/Production\/Create/i;
+    const CREATE_URL = '/WebInsurance.Live/Production/Create';
+    const URUN_ARA = '27', URUN_KOD = '275';
+    const K_PLAN = 'otoPlan', K_GOR = 'otoGor';
+    const bekle = ms => new Promise(r => setTimeout(r, ms));
+    const jq = () => window.jQuery || window.$;
+    const gorunur = e => !!(e && (e.offsetWidth || e.offsetHeight || e.getClientRects().length));
+    async function bul(sel, ms, ok) {
+        const t0 = Date.now();
+        while (Date.now() - t0 < ms) { const e = document.querySelector(sel); if (e && (!ok || ok(e))) return e; await bekle(150); }
+        return null;
+    }
+    // Sayfadaki jQuery istekleri bitene kadar bekler (en az minMs, en çok maxMs)
+    async function bosta(minMs, maxMs) {
+        const t0 = Date.now(); await bekle(minMs); let sakin = 0;
+        while (Date.now() - t0 < maxMs) {
+            const j = jq(); const aktif = (j && typeof j.active === 'number') ? j.active : 0;
+            if (aktif === 0) { if (++sakin >= 3) return true; } else sakin = 0;
+            await bekle(200);
+        }
+        return false;
+    }
+    const ss = (k, v) => { try { if (v === undefined) return sessionStorage.getItem(k); if (v === null) sessionStorage.removeItem(k); else sessionStorage.setItem(k, v); } catch (e) { /* sessizce geç */ } return null; };
+
+    // ---------- panel ----------
+    let kutu = null, iptal = false;
+    function el(tag, css, txt) { const e = document.createElement(tag); if (css) e.style.cssText = css; if (txt != null) e.textContent = txt; return e; }
+    function kutuAc() {
+        if (kutu && document.body.contains(kutu)) return kutu;
+        kutu = el('div', 'position:fixed;top:14px;right:14px;z-index:2147483646;width:330px;background:#0f172a;color:#fff;border:2px solid #2dd4bf;border-radius:14px;padding:14px 16px;font:14px/1.45 "Segoe UI",Arial,sans-serif;box-shadow:0 12px 40px rgba(0,0,0,.45)');
+        kutu.id = 'oto-panel';
+        document.body.appendChild(kutu);
+        return kutu;
+    }
+    function kapat() { if (kutu) { kutu.remove(); kutu = null; } }
+    function btn(yazi, bg, f) { const b = el('button', 'flex:1;padding:9px 10px;border:0;border-radius:9px;background:' + bg + ';color:#fff;font:700 13px "Segoe UI",Arial,sans-serif;cursor:pointer', yazi); b.type = 'button'; b.addEventListener('click', e => { e.preventDefault(); e.stopPropagation(); f(); }); return b; }
+
+    function ozetten(t) {
+        const ad = (/^Ad Soyad:\s*(.+)$/m.exec(t) || [])[1] || '';
+        const tc = (/(?:T\.C\. Kimlik No|Yabancı Kimlik No):\s*(\d{11})/.exec(t) || [])[1] || '';
+        return { ad, tc };
+    }
+    function soruPaneli(g) {
+        const o = ozetten(g.t);
+        const k = kutuAc(); k.textContent = '';
+        k.appendChild(el('div', 'font-weight:800;font-size:15px;margin-bottom:2px', '🩺 Özet geldi'));
+        if (o.ad) k.appendChild(el('div', 'color:#94a3b8;font-size:12px;margin-bottom:8px', o.ad));
+        k.appendChild(el('div', 'margin:6px 0 4px;font-weight:700', 'Otomatik ilerletilsin mi?'));
+        const gi = el('input', 'width:100%;box-sizing:border-box;padding:8px 10px;border-radius:8px;border:1px solid #334155;background:#1e293b;color:#fff;font:700 15px "Segoe UI",Arial,sans-serif;letter-spacing:1px');
+        gi.type = 'text'; gi.maxLength = 11; gi.placeholder = 'TC / Yabancı Kimlik No'; gi.value = o.tc; gi.setAttribute('inputmode', 'numeric');
+        gi.addEventListener('input', () => { gi.value = gi.value.replace(/\D/g, '').slice(0, 11); uy.textContent = ''; });
+        k.appendChild(gi);
+        const uy = el('div', 'color:#fca5a5;font-size:12px;min-height:16px;margin:4px 0');
+        k.appendChild(uy);
+        const sat = el('div', 'display:flex;gap:8px;margin-top:4px');
+        sat.appendChild(btn('Evet, ilerlet', '#16a34a', () => {
+            if (!/^\d{11}$/.test(gi.value)) { uy.textContent = 'TC 11 haneli olmalı'; gi.focus(); return; }
+            baslat({ tc: gi.value, ts: g.ts });
+        }));
+        sat.appendChild(btn('Hayır', '#475569', () => { kapat(); }));
+        k.appendChild(sat);
+        setTimeout(() => gi.focus(), 50);
+    }
+    function ilerlemePaneli() {
+        const k = kutuAc(); k.textContent = '';
+        k.appendChild(el('div', 'font-weight:800;font-size:15px;margin-bottom:6px', '⚙️ Oto ilerletiyorum'));
+        const d = el('div', 'color:#cbd5e1;min-height:20px', 'Başlıyorum…'); d.id = 'oto-durum'; k.appendChild(d);
+        const sat = el('div', 'display:flex;gap:8px;margin-top:10px');
+        sat.appendChild(btn('Durdur', '#b91c1c', () => { iptal = true; d.textContent = 'Durduruldu. Gerisini sen yap.'; setTimeout(kapat, 2500); }));
+        k.appendChild(sat);
+        return t => { const x = document.getElementById('oto-durum'); if (x) x.textContent = t; };
+    }
+
+    // ---------- akış ----------
+    const dur = () => { if (iptal) throw new Error('__iptal'); };
+    async function urunSec(durum) {
+        const u = await bul('#inputProductCode', 15000, gorunur);
+        if (!u) throw new Error('Ürün kutusunu bulamadım');
+        if (u.getAttribute('data-code') === URUN_KOD) return;
+        durum('Ürün seçiyorum (27 yazıyorum)…');
+        for (let deneme = 0; deneme < 3; deneme++) {
+            dur();
+            u.focus(); u.value = URUN_ARA;
+            const j = jq();
+            try { if (j && j.fn && j.fn.autocomplete) j(u).autocomplete('search', URUN_ARA); } catch (e) { /* olaylarla dene */ }
+            u.dispatchEvent(new Event('input', { bubbles: true }));
+            u.dispatchEvent(new KeyboardEvent('keydown', { key: '7', bubbles: true }));
+            u.dispatchEvent(new KeyboardEvent('keyup', { key: '7', bubbles: true }));
+            let satir = null; const t0 = Date.now();
+            while (Date.now() - t0 < 7000 && !satir) {
+                dur();
+                document.querySelectorAll('ul.ui-autocomplete li').forEach(li => { if (!satir && gorunur(li) && li.textContent.indexOf('(' + URUN_KOD + ')') >= 0) satir = li; });
+                if (!satir) await bekle(200);
+            }
+            if (!satir) continue;
+            const hedef = satir.querySelector('div,a') || satir;
+            ['mouseover', 'mousemove', 'mousedown', 'mouseup', 'click'].forEach(t => hedef.dispatchEvent(new MouseEvent(t, { bubbles: true, cancelable: true, view: window })));
+            const t1 = Date.now();
+            while (Date.now() - t1 < 5000) { if (u.getAttribute('data-code') === URUN_KOD) return; await bekle(150); }
+        }
+        throw new Error('Ürünü (275) seçemedim');
+    }
+    async function akis(plan, durum) {
+        await urunSec(durum); dur();
+        await bosta(700, 10000); dur();
+        durum('TC yazıyorum…');
+        const tc = await bul('#inputSigortaliIdentityNo', 15000, gorunur);
+        if (!tc) throw new Error('TC kutusunu bulamadım');
+        tc.focus(); tc.value = plan.tc;
+        tc.dispatchEvent(new Event('input', { bubbles: true }));
+        tc.dispatchEvent(new Event('change', { bubbles: true }));   // sayfanın "müşteriyi bul" kodu bunu bekliyor
+        try { tc.blur(); } catch (e) { /* gec */ }
+        durum('Müşteri aranıyor…');
+        await bosta(1200, 12000); dur();
+        durum('EKLE\'ye basıyorum…');
+        const ekle = await bul('#btn_add_sigortali', 8000, e => gorunur(e) && !e.disabled);
+        if (!ekle) throw new Error('EKLE düğmesini bulamadım');
+        ekle.click();
+        await bosta(1200, 12000); dur();
+        durum('İLERİ\'ye basıyorum…');
+        const ileri = await bul('#mainInfoPolicySubmitBtn', 8000, e => gorunur(e) && !e.disabled);
+        if (!ileri) throw new Error('İLERİ düğmesini bulamadım');
+        ileri.click();
+        await bosta(800, 8000);
+    }
+    async function baslat(plan) {
+        iptal = false;
+        if (!CREATE_RE.test(location.pathname)) {   // önce Teklif/Poliçe Girişi sayfasına git, orada devam eder
+            ss(K_PLAN, JSON.stringify({ tc: plan.tc, ts: Date.now() }));
+            ilerlemePaneli()('Poliçe giriş sayfasına gidiyorum…');
+            location.href = CREATE_URL;
+            return;
+        }
+        await yurut(plan);
+    }
+    async function yurut(plan) {
+        const durum = ilerlemePaneli();
+        try {
+            await akis(plan, durum);
+            durum('✅ Tamam, ilerledi. Sıra sende (DOLDUR vb.)');
+            setTimeout(kapat, 4000);
+        } catch (e) {
+            if (String(e && e.message) === '__iptal') return;
+            durum('⚠ ' + ((e && e.message) || e) + '. Gerisini sen yap.');
+            setTimeout(kapat, 9000);
+        }
+    }
+
+    // ---------- tetikleyici: özet geldi mi? ----------
+    function oku() { try { return JSON.parse(document.documentElement.getAttribute('data-astra-doktor') || 'null'); } catch (e) { return null; } }
+    function kontrol() {
+        const g = oku();
+        if (!g || !g.t || !g.ts) return;
+        if (Date.now() - g.ts > 5 * 60000) return;
+        if (ss(K_GOR) === String(g.ts)) return;
+        ss(K_GOR, String(g.ts));
+        soruPaneli(g);
+    }
+    new MutationObserver(kontrol).observe(document.documentElement, { attributes: true, attributeFilter: ['data-astra-doktor'] });
+
+    // Başka sayfadan yönlendirildiysek kaldığı yerden devam
+    try {
+        const p = JSON.parse(ss(K_PLAN) || 'null');
+        if (p && p.tc && Date.now() - p.ts < 3 * 60000 && CREATE_RE.test(location.pathname)) { ss(K_PLAN, null); yurut(p); return; }
+        ss(K_PLAN, null);
+    } catch (e) { /* sessizce geç */ }
+    setTimeout(kontrol, 1500);   // sayfa açılırken özet zaten gelmişse
+})();
