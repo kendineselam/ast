@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         Astra Oto İlerlet (Özetle sonrası)
-// @version      1.2
+// @version      1.4
 // @description  Doktor özeti gelince panel sorar: TC + TIBBİ/HEKİM. "Evet" dersen Astra'da ürünü (275) seçer, TC'yi yazar, EKLE, İLERİ, TIBBİ/HEKİM ve DOLDUR'a basar. Poliçeyi kesmez, ödeme yapmaz. "Hayır" dersen hiçbir şeye dokunmaz.
 // @match        https://astra.anadolusigorta.com.tr/*
 // @match        https://web.whatsapp.com/*
@@ -18,6 +18,7 @@
     const CREATE_URL = '/WebInsurance.Live/Production/Create';
     const URUN_ARA = '27', URUN_KOD = '275';
     const K_PLAN = 'otoPlan', K_GOR = 'otoGor';
+    const HEKIM_GOSTER = false;   // şimdilik gizli; true yaparsan HEKİM düğmesi geri gelir
     const bekle = ms => new Promise(r => setTimeout(r, ms));
     const jq = () => window.jQuery || window.$;
     const gorunur = e => !!(e && (e.offsetWidth || e.offsetHeight || e.getClientRects().length));
@@ -73,15 +74,20 @@
             const b = btn(ad, renk, () => { tur = kod; Object.keys(turB).forEach(x => { turB[x].style.outline = (x === kod) ? '3px solid #fff' : 'none'; turB[x].style.opacity = (x === kod) ? '1' : '.55'; }); uy.textContent = ''; });
             turB[kod] = b; turSat.appendChild(b);
         };
-        turYap('TIBBİ', '439', '#2563eb'); turYap('HEKİM', '429', '#ea580c');
+        turYap('TIBBİ', '439', '#2563eb'); if (HEKIM_GOSTER) turYap('HEKİM', '429', '#ea580c');
         k.appendChild(turSat);
+        const uzG = el('input', 'width:100%;box-sizing:border-box;margin-top:8px;padding:8px 10px;border-radius:8px;border:1px solid #334155;background:#1e293b;color:#fff;font:600 14px "Segoe UI",Arial,sans-serif');
+        uzG.type = 'text'; uzG.placeholder = 'Uzmanlık alanı (örn: iç hastalıkları) boşsa dokunmaz';
+        k.appendChild(uzG);
         const uy = el('div', 'color:#fca5a5;font-size:12px;min-height:16px;margin:4px 0');
         k.appendChild(uy);
+        if (!HEKIM_GOSTER) turB['439'].click();   // tek seçenek: hazır seçili gelir
         const sat = el('div', 'display:flex;gap:8px;margin-top:4px');
         sat.appendChild(btn('Evet, ilerlet', '#16a34a', () => {
             if (!/^\d{11}$/.test(gi.value)) { uy.textContent = 'TC 11 haneli olmalı'; gi.focus(); return; }
             if (!tur) { uy.textContent = 'TIBBİ mi HEKİM mi seç'; return; }
-            if (WA) waEvet(gi.value, g.ts, tur); else baslat({ tc: gi.value, ts: g.ts, tur: tur });
+            const uz = uzG.value.trim();
+            if (WA) waEvet(gi.value, g.ts, tur, uz); else baslat({ tc: gi.value, ts: g.ts, tur: tur, uz: uz });
         }));
         sat.appendChild(btn('Hayır', '#475569', () => { kapat(); }));
         k.appendChild(sat);
@@ -159,7 +165,7 @@
         await sonra(plan, durum);
     }
     async function sonra(plan, durum) {
-        const kod = plan.tur === '429' ? '429' : '439', ad = kod === '429' ? 'HEKİM' : 'TIBBİ';
+        const kod = (HEKIM_GOSTER && plan.tur === '429') ? '429' : '439', ad = kod === '429' ? 'HEKİM' : 'TIBBİ';   // HEKİM gizliyken hep TIBBİ
         durum(ad + ' seçiyorum…');
         const b = await bul('button[title="ÜRÜN ADI: ' + kod + '"]', 25000, gorunur);
         if (!b) throw new Error(ad + ' düğmesini bulamadım (soru sayfası açılmadı)');
@@ -177,12 +183,45 @@
         const bt = await bul('#ap-doldur', 8000, e => !e.classList.contains('ap-bos'));
         if (!bt) throw new Error('DOLDUR düğmesini bulamadım');
         bt.click();
-        await bekle(1500); await bosta(1500, 20000);
+        await bekle(1500); await bosta(1500, 20000); dur();
+        if (plan.uz) await uzmanlikSec(plan.uz, durum);
+    }
+    const TRF = x => String(x || '').replace(/[İIı]/g, 'i').toLowerCase().replace(/ç/g, 'c').replace(/ğ/g, 'g').replace(/ö/g, 'o').replace(/ş/g, 's').replace(/ü/g, 'u').replace(/\s+/g, ' ').trim();
+    function uzSelect() {   // UZMANLIK ALANI satırındaki select2 (yoksa "PRATİSYEN HEKİM" seçeneği olan)
+        const t = document.getElementById('productQuestionsTable'); if (!t) return null;
+        const sat = [].slice.call(t.querySelectorAll('tr.question-row'));
+        for (const tr of sat) {
+            const td = tr.querySelector('td.col-question-name'); if (!td) continue;
+            if (/uzmanl[ıi]k/.test(TRF(td.textContent))) { const s = tr.querySelector('select'); if (s) return s; }
+        }
+        for (const s of t.querySelectorAll('select')) { if ([].some.call(s.options, o => /pratisyen/.test(TRF(o.textContent)))) return s; }
+        return null;
+    }
+    async function uzmanlikSec(yazi, durum) {
+        durum('Uzmanlık alanı: ' + yazi + '…');
+        const sel = uzSelect();
+        const j = jq();
+        if (!sel || !j || !j(sel).data('select2')) throw new Error('Uzmanlık alanı kutusunu bulamadım');
+        const $s = j(sel), inst = $s.data('select2'), ara = TRF(yazi);
+        $s.select2('open');
+        const sf = inst.$dropdown[0].querySelector('.select2-search__field');
+        if (sf) { sf.value = yazi; sf.dispatchEvent(new Event('input', { bubbles: true })); sf.dispatchEvent(new KeyboardEvent('keyup', { key: 'a', bubbles: true })); }
+        let li = null; const t0 = Date.now();
+        while (Date.now() - t0 < 6000 && !li) {
+            dur();
+            const lis = [].slice.call(inst.$dropdown[0].querySelectorAll('.select2-results__option')).filter(x => x.hasAttribute('aria-selected'));
+            li = lis.find(x => TRF(x.textContent) === ara) || lis.find(x => TRF(x.textContent).indexOf(ara) === 0) || lis.find(x => TRF(x.textContent).indexOf(ara) >= 0) || null;
+            if (!li) await bekle(250);
+        }
+        if (!li) { try { $s.select2('close'); } catch (e) { /* kapanmadı */ } throw new Error('Uzmanlık alanında "' + yazi + '" yok, sen seç'); }
+        li.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, cancelable: true, view: window }));
+        try { $s.select2('close'); } catch (e) { /* kapanmış */ }
+        await bekle(600); await bosta(800, 8000);
     }
     async function baslat(plan) {
         iptal = false;
         if (!CREATE_RE.test(location.pathname)) {   // önce Teklif/Poliçe Girişi sayfasına git, orada devam eder
-            ss(K_PLAN, JSON.stringify({ tc: plan.tc, tur: plan.tur, ts: Date.now() }));
+            ss(K_PLAN, JSON.stringify({ tc: plan.tc, tur: plan.tur, uz: plan.uz, ts: Date.now() }));
             ilerlemePaneli()('Poliçe giriş sayfasına gidiyorum…');
             location.href = CREATE_URL;
             return;
@@ -203,11 +242,11 @@
     }
 
     // ---------- WhatsApp tarafı: soru burada sorulur, iş Astra'da yapılır ----------
-    function waEvet(tc, ts, tur) {
+    function waEvet(tc, ts, tur, uz) {
         const k = kutuAc(); k.textContent = '';
         k.appendChild(el('div', 'font-weight:800;font-size:15px;margin-bottom:6px', '✅ Tamam'));
         k.appendChild(el('div', 'color:#cbd5e1', 'Astra sekmesine geç, orada ilerletiyorum.'));
-        window.dispatchEvent(new CustomEvent('astra-oto-evet', { detail: { tc: tc, ts: ts, tur: tur } }));
+        window.dispatchEvent(new CustomEvent('astra-oto-evet', { detail: { tc: tc, ts: ts, tur: tur, uz: uz } }));
         setTimeout(kapat, 3500);
     }
     if (WA) {
@@ -227,7 +266,7 @@
         if (!p || !p.tc || !p.ts || Date.now() - p.ts > 3 * 60000) return;
         if (ss('otoYap') === String(p.ts)) return;
         ss('otoYap', String(p.ts));
-        baslat({ tc: p.tc, ts: p.ts, tur: p.tur });
+        baslat({ tc: p.tc, ts: p.ts, tur: p.tur, uz: p.uz });
     }
     new MutationObserver(planKontrol).observe(document.documentElement, { attributes: true, attributeFilter: ['data-astra-oto'] });
 

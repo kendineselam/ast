@@ -643,7 +643,7 @@
     }
     W.__waSummarizeInPage = summarizeInPage;
     // otoilerle.js "Evet" derse planı Astra sekmesine GM üzerinden taşı
-    try { W.addEventListener('astra-oto-evet', e => { const x = e.detail || {}; if (x.tc) { try { GM_setValue('astraOtoPlan', JSON.stringify({ tc: String(x.tc), tur: String(x.tur || ''), ts: Date.now() })); } catch (er) {} } }); } catch (e) {}
+    try { W.addEventListener('astra-oto-evet', e => { const x = e.detail || {}; if (x.tc) { try { GM_setValue('astraOtoPlan', JSON.stringify({ tc: String(x.tc), tur: String(x.tur || ''), uz: String(x.uz || ''), ts: Date.now() })); } catch (er) {} } }); } catch (e) {}
 
     if (location.hostname === 'example.com') { if (location.hash === TOOL_HASH) toolSide(); }
     else if (location.hostname === 'web.whatsapp.com') waSide();
