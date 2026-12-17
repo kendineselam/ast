@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         Astra Oto Teklif (numara listesiyle)
-// @version      3.2
+// @version      3.3
 // @description  Poliçe numaralarını yapıştırırsın; her biri için yenileme, İLERİ, Seç, SBM OTO, İLERİ x3, Sanal POS ve TEKLİF KAYIT adımlarını sırayla yapar. Poliçeyi kesmez, ödeme onaylamaz.
 // @match        https://astra.anadolusigorta.com.tr/*
 // @run-at       document_idle
@@ -131,6 +131,12 @@
         return [ad, urun, 'TEKLİF'].filter(Boolean).join(' ').toLocaleUpperCase('tr').replace(/[\\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim() + '.pdf';
     }
 
+    // Sayfanın en altındaki son 130 satırda "Teklif" (evrak) yazısı var mı? Varsa PDF hazır demektir
+    function altaTeklifVar() {
+        const satirlar = (document.body.innerText || '').split('\n').slice(-130);
+        return satirlar.some(l => l.split('\t').some(h => h.trim().toLocaleLowerCase('tr') === 'teklif'));
+    }
+
     // Teklif oluştuktan sonra: sol alttaki "📄 Teklif" düğmesi → pencerede İNDİR (adı anatema.js kendi verir: müşteri adı + ürün + TEKLİF)
     async function teklifIndir() {
         izle = false;   // bu aşamada çıkan pencereleri aşağıda kendimiz işliyoruz
@@ -145,6 +151,17 @@
             await bekle(300);
         }
         adim(tabloVar ? 'Teklif tablosu geldi' : 'Tablo 60 sn içinde gelmedi, yine de deniyorum');
+        // Sayfanın altında "Teklif" evrakı görünmeden Teklif düğmesine basma
+        adim('Sayfanın altında "Teklif" yazısı bekleniyor');
+        let altVar = false;
+        const ta = Date.now();
+        while (Date.now() - ta < 60000) {
+            if (altaTeklifVar()) { altVar = true; break; }
+            if (!D.calis) throw new Error('durduruldu');
+            await bekle(300);
+        }
+        adim(altVar ? 'Altta "Teklif" yazısı geldi' : 'Altta "Teklif" yazısı 60 sn içinde gelmedi, yine de deniyorum');
+        if (altVar) await bekle(1000);
         let acildi = false;
         for (let deneme = 1; deneme <= 6 && !acildi; deneme++) {
             const fab = await bul('#astra-fab', 25000, gorunur);
