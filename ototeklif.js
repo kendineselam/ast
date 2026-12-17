@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         Astra Oto Teklif (numara listesiyle)
-// @version      1.6
+// @version      1.9
 // @description  Poliçe numaralarını yapıştırırsın; her biri için yenileme, İLERİ, Seç, SBM OTO, İLERİ x3, Sanal POS ve TEKLİF KAYIT adımlarını sırayla yapar. Poliçeyi kesmez, ödeme onaylamaz.
 // @match        https://astra.anadolusigorta.com.tr/*
 // @run-at       document_idle
@@ -92,6 +92,49 @@
         kaydet(); panelYenile();
     }
 
+    // Teklif oluştuktan sonra: sol alttaki "📄 Teklif" düğmesi → pencerede İNDİR (adı anatema.js kendi verir: müşteri adı + ürün + TEKLİF)
+    async function teklifIndir() {
+        const fab = await bul('#astra-fab', 25000, gorunur);
+        adim('Teklif düğmesi çıktı, 3-5 sn bekleyip basacağım');
+        await bekle(3000 + Math.floor(Math.random() * 2000));
+        fab.click();
+        adim('📄 Teklif düğmesine bastım, teklif hazırlanıyor');
+        const dl = await bul('a[data-dl]', 60000, gorunur);
+        const t0 = Date.now();
+        while (/hazırlanıyor, lütfen bekle/i.test(document.body.innerText)) {
+            if (Date.now() - t0 > 60000) throw new Error('teklif PDF\'i hazırlanmadı');
+            if (!D.calis) throw new Error('durduruldu');
+            await bekle(300);
+        }
+        await bekle(1500);
+        // İNDİR "isim sor" modundaysa pencere açmasın: kayıt penceresini kapat, soru gelirse hazır adı kabul et
+        const eskiPrompt = window.prompt, sakli = Object.prototype.hasOwnProperty.call(window, 'showSaveFilePicker') ? window.showSaveFilePicker : null;
+        window.prompt = (m, d) => d;
+        try { Object.defineProperty(window, 'showSaveFilePicker', { value: undefined, configurable: true, writable: true }); } catch (e) { /* geç */ }
+        let dosya = '';
+        try {
+            dl.click();
+            adim('İNDİR\'e bastım, indirme bekleniyor');
+            const ti = Date.now();
+            while (Date.now() - ti < 40000) {
+                const m = /(?:İndirildi|Kaydedildi)[^\n]*\n\s*([^\n]+\.pdf)/i.exec(document.body.innerText);
+                if (m) { dosya = m[1].trim(); break; }
+                if (!D.calis) throw new Error('durduruldu');
+                await bekle(150);
+            }
+        } finally {
+            window.prompt = eskiPrompt;
+            try { delete window.showSaveFilePicker; if (sakli) window.showSaveFilePicker = sakli; } catch (e) { /* geç */ }
+        }
+        if (!dosya) throw new Error('indirme onayı görülmedi');
+        adim('✔ PDF indirildi: ' + dosya);
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));   // pencereyi kapat
+        await bekle(600);
+        return dosya;
+    }
+
+    let okunan = { no: '', ad: '' };   // hata olsa bile okunan müşteri adı kaybolmasın
+
     // ---------- tek numara için akış ----------
     async function birNumara(no) {
         // 1) numara + yenileme
@@ -115,6 +158,7 @@
             await bekle(300);
         }
         if (!ad) ad = no;
+        okunan = { no, ad };
         adim('Müşteri adı okundu: ' + ad);
         // 3) İLERİ
         await tikla('#mainInfoPolicySubmitBtn', 20000);
@@ -190,16 +234,28 @@
         await tikla('#btn_TeklifKayit', 30000);
         adim('TEKLİF KAYIT\'a bastım, sonuç bekleniyor');
         await islemBitsin();
-        // kayıt sonrası hata/uyarı penceresi çıkarsa TAMAM'a bas
-        let uyari = '';
-        const tu = Date.now();
-        while (Date.now() - tu < 5000) {
+        // kayıt sonrası açılan pencere: "Teklifiniz başarıyla oluşturulmuştur" (Bilgi) ya da Hata. İkisinde de TAMAM'a basılır.
+        let basari = '';
+        const hatalar = [];
+        const tu = Date.now(); let son = 0;
+        while (Date.now() - tu < 9000) {
             const m = bootboxKapat();
-            if (m) { adim('Hata penceresi çıktı, TAMAM\'a bastım'); uyari = uyari ? uyari + ' | ' + m : m; await bekle(900); await islemBitsin(); continue; }
-            if (uyari) break;
+            if (m) {
+                son = Date.now();
+                if (/başarıyla oluşturulmuştur/i.test(m)) { basari = m; adim('Bilgi penceresi: teklif oluştu, TAMAM\'a bastım'); }
+                else { hatalar.push(m); adim('Hata penceresi çıktı, TAMAM\'a bastım'); }
+                await bekle(900); await islemBitsin(); continue;
+            }
+            if (son && Date.now() - son > 2000) break;
             await bekle(300);
         }
-        return { ad, not: bildirimMetni(), uyari };
+        let tekNo = '', pdf = '';
+        if (basari) {
+            tekNo = ((/Teklif No:\s*([\d\/]+)/i.exec(basari) || [])[1]) || '';
+            try { pdf = await teklifIndir(); }
+            catch (e) { if (!D.calis) throw e; pdf = 'PDF indirilemedi: ' + (e && e.message || e); adim('⚠ ' + pdf); }
+        }
+        return { ad, basari: !!basari, tekNo, pdf, hata: hatalar.join(' | ') };
     }
 
     // ---------- Excel (.xlsx) raporu: A = müşteri adı, B = poliçe no, C = ne olduğu ----------
@@ -223,7 +279,7 @@
     function excelIndir() {
         if (!D.sonuc || !D.sonuc.length) return;
         const satirlar = [['Müşteri Adı', 'Poliçe No', 'Durum']].concat(D.sonuc.map(x => [x.ad, x.no,
-            x.durum === 'KAYDEDİLDİ' ? 'Teklif kaydedildi' + (x.not ? ' (' + x.not + ')' : '') : (x.durum === 'UYARI' ? 'UYARI: ' : '') + (x.durum === 'UYARI' ? (x.not || '') : x.durum)]));
+            x.durum + ' – ' + (x.ac || '')]));
         const harf = ['A', 'B', 'C'];
         const sat = satirlar.map((r, i) => '<row r="' + (i + 1) + '">' + r.map((v, j) => '<c r="' + harf[j] + (i + 1) + '" t="inlineStr"' + (i === 0 ? ' s="1"' : '') + '><is><t xml:space="preserve">' + xk(v) + '</t></is></c>').join('') + '</row>').join('');
         const f = [
@@ -252,19 +308,25 @@
                 const no = D.liste[D.i];
                 D.deneme = (D.deneme || 0) + 1; kaydet(); panelYenile();
                 let s;
-                if (D.deneme > 2) s = { no, ad: no, durum: 'HATA: sayfa sürekli yenilendi' };
+                const adOku = () => okunan.no === no ? okunan.ad : no;
+                if (D.deneme > 2) s = { no, ad: adOku(), durum: 'ATLANDI', ac: 'Sayfa sürekli yenilendi, bu numara atlandı' };
                 else {
-                    try { const r = await birNumara(no); s = r.uyari ? { no, ad: r.ad, durum: 'UYARI', not: r.uyari.replace(/^Hata\s*:\s*/i, '').slice(0, 110) } : { no, ad: r.ad, durum: 'KAYDEDİLDİ', not: r.not }; }
+                    try {
+                        const r = await birNumara(no);
+                        if (r.basari) s = { no, ad: r.ad, durum: 'TEKLİF OLDU', ac: 'Teklif oluştu' + (r.tekNo ? ' · Teklif No: ' + r.tekNo : '') + (r.pdf ? ' · ' + (/^PDF indirilemedi/.test(r.pdf) ? r.pdf : 'PDF indirildi: ' + r.pdf) : '') };
+                        else if (r.hata) s = { no, ad: r.ad, durum: 'HATA', ac: r.hata.replace(/^Hata\s*:\s*/i, '').slice(0, 220) };
+                        else s = { no, ad: r.ad, durum: 'ATLANDI', ac: 'TEKLİF KAYIT sonrası ne başarı ne hata penceresi çıktı, sonucu kontrol et' };
+                    }
                     catch (e) {
                         if (!D.calis) { s = null; break; }
-                        s = { no, ad: no, durum: 'HATA: ' + (e && e.message || e) };
+                        s = { no, ad: adOku(), durum: 'ATLANDI', ac: String(e && e.message || e) };
                     }
                 }
                 if (!s) break;
                 D.sonuc.push(s); D.i++; D.deneme = 0;
-                adim((s.durum === 'KAYDEDİLDİ' ? '✔ ' : s.durum === 'UYARI' ? '⚠ ' : '✖ ') + no + ' tamam: ' + s.durum);
-                const art = D.sonuc.slice(-3).every(x => /^HATA/.test(x.durum)) && D.sonuc.length >= 3;
-                if (art) { D.calis = false; D.sebep = 'Üst üste 3 hata, durdum. Excel indirildi.'; kaydet(); excelIndir(); }
+                adim((s.durum === 'TEKLİF OLDU' ? '✔ ' : s.durum === 'HATA' ? '⚠ ' : '✖ ') + no + ' → ' + s.durum);
+                const art = D.sonuc.slice(-3).every(x => x.durum !== 'TEKLİF OLDU') && D.sonuc.length >= 3;
+                if (art) { D.calis = false; D.sebep = 'Üst üste 3 numara olmadı, durdum. Excel indirildi.'; kaydet(); excelIndir(); }
                 kaydet(); panelYenile();
                 if (D.calis && D.i < D.liste.length) { adim('Sıradaki numara için Astra ana sayfasına gidiyorum (baştan başlayacak)'); await bekle(1000); location.href = '/'; return; }   // sonraki numara: Astra'nın başından, taze
             }
@@ -309,7 +371,7 @@
                 const k = el('button', 'flex:1;padding:9px;border:0;border-radius:9px;background:#2563eb;color:#fff;font:700 13px "Segoe UI",Arial,sans-serif;cursor:pointer', 'Sonucu kopyala');
                 k.type = 'button';
                 k.onclick = () => {
-                    const m = D.sonuc.map(s => [s.no, s.ad, s.durum, s.not || ''].join('\t')).join('\n');
+                    const m = D.sonuc.map(s => [s.ad, s.no, s.durum + ' – ' + (s.ac || '')].join('\t')).join('\n');
                     const bitti = () => { k.textContent = '✔ Kopyalandı'; setTimeout(() => { k.textContent = 'Sonucu kopyala'; }, 1800); };
                     (navigator.clipboard ? navigator.clipboard.writeText(m) : Promise.reject()).then(bitti).catch(() => { const t = el('textarea'); t.value = m; document.body.appendChild(t); t.select(); try { document.execCommand('copy'); } catch (e) { /* geç */ } t.remove(); bitti(); });
                 };
@@ -335,8 +397,8 @@
         if (D.sonuc.length) {
             const t = el('div', 'margin-top:8px;border-top:1px solid #334155;padding-top:6px');
             D.sonuc.forEach(s => {
-                const ok = s.durum === 'KAYDEDİLDİ', uy = s.durum === 'UYARI';
-                t.appendChild(el('div', 'padding:2px 0;color:' + (ok ? '#86efac' : uy ? '#fcd34d' : '#fca5a5'), (ok ? '✔ ' : uy ? '⚠ ' : '✖ ') + s.no + ' · ' + s.ad + (ok ? '' : ' · ' + s.durum) + (s.not ? ' · ' + s.not : '')));
+                const ok = s.durum === 'TEKLİF OLDU', uy = s.durum === 'HATA';
+                t.appendChild(el('div', 'padding:2px 0;color:' + (ok ? '#86efac' : uy ? '#fcd34d' : '#fca5a5'), (ok ? '✔ ' : uy ? '⚠ ' : '✖ ') + s.no + ' · ' + s.ad + ' · ' + s.durum + ' – ' + (s.ac || '')));
             });
             P.appendChild(t);
         }
