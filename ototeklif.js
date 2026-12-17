@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         Astra Oto Teklif (numara listesiyle)
-// @version      2.6
+// @version      2.8
 // @description  Poliçe numaralarını yapıştırırsın; her biri için yenileme, İLERİ, Seç, SBM OTO, İLERİ x3, Sanal POS ve TEKLİF KAYIT adımlarını sırayla yapar. Poliçeyi kesmez, ödeme onaylamaz.
 // @match        https://astra.anadolusigorta.com.tr/*
 // @run-at       document_idle
@@ -59,6 +59,7 @@
     async function bul(sel, ms, ok) {
         const t0 = Date.now();
         while (Date.now() - t0 < ms) {
+            pencereIzle();
             const e = document.querySelector(sel);
             if (e && (!ok || ok(e))) return e;
             if (!D.calis) throw new Error('durduruldu');
@@ -81,6 +82,7 @@
         while (Date.now() - t0 < 1800 && !gor()) await bekle(100);      // çıkmasını bekle (çıkmayabilir)
         t0 = Date.now();
         while (gor()) {
+            pencereIzle();
             if (!D.calis) throw new Error('durduruldu');
             if (Date.now() - t0 > ADIM_MAX) throw new Error('"İşleminiz yapılıyor" kapanmadı');
             await bekle(200);
@@ -178,8 +180,21 @@
 
     let okunan = { no: '', ad: '' };   // hata olsa bile okunan müşteri adı kaybolmasın
 
+    // Akışın herhangi bir yerinde Astra'nın Hata/Bilgi penceresi açılırsa: TAMAM'a bas, bu numarayı bırak, sıradakine geç
+    let izle = true;
+    function pencereIzle() {
+        if (!izle) return;
+        const m = Array.from(document.querySelectorAll('.bootbox.modal, .bootbox')).find(gorunur);
+        if (!m) return;
+        const hata = !!m.querySelector('.sp-error, .btn-danger');
+        const metin = bootboxKapat();
+        adim((hata ? 'Hata' : 'Bilgi') + ' penceresi: ' + metin.slice(0, 90) + ' → TAMAM, bu numara bırakılıyor');
+        const e = new Error(metin.replace(/^Hata\s*:\s*/i, '')); e.hata = hata; throw e;
+    }
+
     // ---------- tek numara için akış ----------
     async function birNumara(no) {
+        izle = true;
         // 1) numara + yenileme
         adim('Create sayfası açıldı, poliçe no kutusu bekleniyor');
         const g = await bul('#inputPolicyNo', 30000, gorunur);
@@ -190,10 +205,7 @@
         yen.click();
         adim('🔄 yenilemeye bastım, 5 sn bekliyorum');
         // bu sırada "Bilgi" penceresi çıkarsa (örn. "son 30 gün kala yenileme yapılabilir") TAMAM'a bas, numarayı atla
-        const bilgiKontrol = () => {
-            const m = bootboxKapat();
-            if (m) { adim('Bilgi penceresi: ' + m.slice(0, 90) + ' → TAMAM, bu numara atlanıyor'); throw new Error(m.replace(/^Hata\s*:\s*/i, '')); }
-        };
+        const bilgiKontrol = pencereIzle;
         for (let k = 0; k < 17; k++) { bilgiKontrol(); await bekle(300); }   // ~5 sn
         await islemBitsin();
         bilgiKontrol(); await bekle(1200); bilgiKontrol();
@@ -223,6 +235,7 @@
         let sec = null;
         const tm = Date.now();
         while (Date.now() - tm < 40000) {
+            pencereIzle();
             sec = secBul();
             if (sec) break;
             if (!D.calis) throw new Error('durduruldu');
@@ -249,6 +262,7 @@
         // pencere kapanana kadar bekle
         const tk = Date.now();
         while (secBul() || document.querySelector('#modal.remodal-is-opened')) {
+            pencereIzle();
             if (Date.now() - tk > 20000) throw new Error('Seç penceresi kapanmadı');
             if (!D.calis) throw new Error('durduruldu');
             await bekle(250);
@@ -281,6 +295,7 @@
         if (String(sel.value) !== '4') throw new Error('Sanal POS seçilemedi');
         adim('Ödeme tipi Sanal POS seçildi');
         // 8) TEKLİF KAYIT
+        izle = false;   // bundan sonra çıkan pencereler sonuç penceresidir, aşağıda ayrıca işlenir
         D.faz = 'kayit'; D.faz_no = no; D.faz_ad = ad; D.tekNo = ''; kaydet();   // sayfa değişirse kaldığımız yerden devam
         await tikla('#btn_TeklifKayit', 30000);
         adim('TEKLİF KAYIT\'a bastım, sonuç bekleniyor');
@@ -393,14 +408,12 @@
                     }
                     catch (e) {
                         if (!D.calis) { s = null; break; }
-                        s = { no, ad: adOku(), durum: 'ATLANDI', ac: String(e && e.message || e) };
+                        s = e && e.hata ? { no, ad: adOku(), durum: 'HATA', ac: String(e.message || '').slice(0, 220) } : { no, ad: adOku(), durum: 'ATLANDI', ac: String(e && e.message || e) };
                     }
                 }
                 if (!s) break;
                 D.sonuc.push(s); D.i++; D.deneme = 0;
                 adim((s.durum === 'TEKLİF OLDU' ? '✔ ' : s.durum === 'HATA' ? '⚠ ' : '✖ ') + no + ' → ' + s.durum);
-                const art = D.sonuc.slice(-3).every(x => x.durum !== 'TEKLİF OLDU') && D.sonuc.length >= 3;
-                if (art) { D.calis = false; D.sebep = 'Üst üste 3 numara olmadı, durdum. Excel indirildi.'; kaydet(); excelIndir(); }
                 kaydet(); panelYenile();
                 if (D.calis && D.i < D.liste.length) { adim('Sıradaki numara için Astra ana sayfasına (home/index) gidiyorum'); await bekle(1000); location.href = HOME_URL; return; }   // sonraki numara: Astra'nın başından, taze
             }
