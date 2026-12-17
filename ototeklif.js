@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         Astra Oto Teklif (numara listesiyle)
-// @version      1.4
+// @version      1.6
 // @description  Poliçe numaralarını yapıştırırsın; her biri için yenileme, İLERİ, Seç, SBM OTO, İLERİ x3, Sanal POS ve TEKLİF KAYIT adımlarını sırayla yapar. Poliçeyi kesmez, ödeme onaylamaz.
 // @match        https://astra.anadolusigorta.com.tr/*
 // @run-at       document_idle
@@ -84,14 +84,25 @@
         return metin || 'uyarı penceresi';
     }
 
+    // canlı işlem günlüğü (panelde görünür)
+    function adim(m) {
+        const d = new Date(), z = n => String(n).padStart(2, '0');
+        (D.gunluk = D.gunluk || []).push(z(d.getHours()) + ':' + z(d.getMinutes()) + ':' + z(d.getSeconds()) + '  ' + m);
+        if (D.gunluk.length > 40) D.gunluk = D.gunluk.slice(-40);
+        kaydet(); panelYenile();
+    }
+
     // ---------- tek numara için akış ----------
     async function birNumara(no) {
         // 1) numara + yenileme
+        adim('Create sayfası açıldı, poliçe no kutusu bekleniyor');
         const g = await bul('#inputPolicyNo', 30000, gorunur);
         degerYaz(g, no);
+        adim('Poliçe no yazıldı: ' + no);
         await bekle(300);
         const yen = await bul('a[onclick*="ClickedRenewal"]', 10000, gorunur);
         yen.click();
+        adim('🔄 yenilemeye bastım, 5 sn bekliyorum');
         await bekle(5000);                      // sen 5-10 sn dedin
         await islemBitsin();
         // 2) müşteri adı (tablo asla boş kalmaz; yine de boşsa numara)
@@ -104,12 +115,14 @@
             await bekle(300);
         }
         if (!ad) ad = no;
+        adim('Müşteri adı okundu: ' + ad);
         // 3) İLERİ
         await tikla('#mainInfoPolicySubmitBtn', 20000);
+        adim('İLERİ\'ye bastım, Seç penceresi bekleniyor');
         await islemBitsin();
         // 4) açılan pencerede Seç (varsa). "Yok"a ASLA basılmaz.
         const secBul = () => {
-            const l = Array.from(document.querySelectorAll('button[onclick*="CreatePolicyYenileme.Actions.Update"]')).filter(b => gorunur(b) && /^\s*Seç\s*$/i.test(b.textContent));
+            const l = Array.from(new Set(Array.from(document.querySelectorAll('button[onclick*="CreatePolicyYenileme.Actions.Update"], #DataTableTaraflar button, #popup-frame button')))).filter(b => gorunur(b) && /^\s*Seç\s*$/i.test(b.textContent));
             return l.find(b => (b.getAttribute('onclick') || '').indexOf("'" + no + "'") > -1) || l[0] || null;
         };
         // Seç penceresi mutlaka gelmeli; gelmeden hiçbir sonraki adıma geçilmez
@@ -123,8 +136,21 @@
             await bekle(250);
         }
         if (!sec) throw new Error('Seç penceresi gelmedi');
+        adim('Seç penceresi geldi, Seç\'e basıyorum');
         await bekle(500);                       // pencere tam otursun
-        (secBul() || sec).click();
+        // Seç'e bas; pencere kapanmazsa sırayla daha güçlü yöntemler dene
+        const hedef = secBul() || sec;
+        const kapandi = async ms => { const t = Date.now(); while (Date.now() - t < ms) { if (!secBul()) return true; await bekle(200); } return false; };
+        hedef.scrollIntoView({ block: 'center' });
+        hedef.click();
+        if (!(await kapandi(4000)) && secBul()) {
+            const b2 = secBul();
+            ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click'].forEach(t => b2.dispatchEvent(new MouseEvent(t, { bubbles: true, cancelable: true, view: window })));
+            if (!(await kapandi(4000)) && secBul()) {
+                const kod = secBul().getAttribute('onclick');
+                if (kod) { try { (new Function(kod)).call(secBul()); } catch (e) { /* aşağıda zaman aşımı olur */ } }
+            }
+        }
         await islemBitsin();
         // pencere kapanana kadar bekle
         const tk = Date.now();
@@ -134,16 +160,21 @@
             await bekle(250);
         }
         await bekle(500);
+        adim('Seç\'e basıldı, pencere kapandı');
         // 5) SBM OTO
         await tikla('#astra-sbm-oto', 30000);
+        adim('⚡ SBM OTO\'ya bastım, kutu doluyor');
         await islemBitsin();
         await bekle(2000);                      // kutu dolsun
         // 6) üç İLERİ
         await tikla('#policyBenefitSubmitBtn', 30000);
+        adim('İLERİ 1/3 basıldı');
         await islemBitsin();
         await tikla('#policyBenefitTeminatSubmitBtn', 30000);
+        adim('İLERİ 2/3 basıldı');
         await islemBitsin();
         await tikla('#policyBenefitDetailSubmitBtn', 30000);
+        adim('İLERİ 3/3 basıldı, ödeme ekranı bekleniyor');
         await islemBitsin();
         // 7) Ödeme tipi → Sanal POS (değer 4)
         const sel = await bul('#select_as_afs_collectionmethod', 30000);
@@ -154,15 +185,17 @@
             await islemBitsin();
         }
         if (String(sel.value) !== '4') throw new Error('Sanal POS seçilemedi');
+        adim('Ödeme tipi Sanal POS seçildi');
         // 8) TEKLİF KAYIT
         await tikla('#btn_TeklifKayit', 30000);
+        adim('TEKLİF KAYIT\'a bastım, sonuç bekleniyor');
         await islemBitsin();
         // kayıt sonrası hata/uyarı penceresi çıkarsa TAMAM'a bas
         let uyari = '';
         const tu = Date.now();
         while (Date.now() - tu < 5000) {
             const m = bootboxKapat();
-            if (m) { uyari = uyari ? uyari + ' | ' + m : m; await bekle(900); await islemBitsin(); continue; }
+            if (m) { adim('Hata penceresi çıktı, TAMAM\'a bastım'); uyari = uyari ? uyari + ' | ' + m : m; await bekle(900); await islemBitsin(); continue; }
             if (uyari) break;
             await bekle(300);
         }
@@ -215,7 +248,7 @@
         if (kosuyor) return; kosuyor = true;
         try {
             while (D.calis && D.i < D.liste.length) {
-                if (!CREATE_RE.test(location.pathname)) { kaydet(); await bekle(2500); if (D.calis) location.href = CREATE_URL; return; }   // ana sayfadan taze açılış
+                if (!CREATE_RE.test(location.pathname)) { adim('Ana sayfadayım, Create sayfasını açıyorum'); await bekle(2500); if (D.calis) location.href = CREATE_URL; return; }   // ana sayfadan taze açılış
                 const no = D.liste[D.i];
                 D.deneme = (D.deneme || 0) + 1; kaydet(); panelYenile();
                 let s;
@@ -229,10 +262,11 @@
                 }
                 if (!s) break;
                 D.sonuc.push(s); D.i++; D.deneme = 0;
+                adim((s.durum === 'KAYDEDİLDİ' ? '✔ ' : s.durum === 'UYARI' ? '⚠ ' : '✖ ') + no + ' tamam: ' + s.durum);
                 const art = D.sonuc.slice(-3).every(x => /^HATA/.test(x.durum)) && D.sonuc.length >= 3;
                 if (art) { D.calis = false; D.sebep = 'Üst üste 3 hata, durdum. Excel indirildi.'; kaydet(); excelIndir(); }
                 kaydet(); panelYenile();
-                if (D.calis && D.i < D.liste.length) { await bekle(1000); location.href = '/'; return; }   // sonraki numara: Astra'nın başından, taze
+                if (D.calis && D.i < D.liste.length) { adim('Sıradaki numara için Astra ana sayfasına gidiyorum (baştan başlayacak)'); await bekle(1000); location.href = '/'; return; }   // sonraki numara: Astra'nın başından, taze
             }
             if (D.calis && D.i >= D.liste.length) { D.calis = false; D.sebep = 'Bitti. Excel indirildi.'; kaydet(); excelIndir(); }
         } finally { kosuyor = false; panelYenile(); }
@@ -290,6 +324,12 @@
             d.type = 'button'; d.id = 'oto-teklif-durdur';
             d.onclick = () => { D.calis = false; D.sebep = 'Durdurdun.'; kaydet(); panelYenile(); };
             P.appendChild(d);
+        }
+        if (D.gunluk && D.gunluk.length) {
+            const g = el('div', 'margin-top:8px;max-height:150px;overflow:auto;background:#020617;border:1px solid #1e293b;border-radius:8px;padding:6px 8px;font:11px/1.5 Consolas,monospace;color:#cbd5e1');
+            g.id = 'oto-teklif-gunluk';
+            D.gunluk.slice(-14).forEach(x => g.appendChild(el('div', '', x)));
+            P.appendChild(g); g.scrollTop = g.scrollHeight;
         }
         if (!calisiyor && D.sebep) P.appendChild(el('div', 'margin-top:8px;color:#fbbf24;font-weight:700', D.sebep));
         if (D.sonuc.length) {
