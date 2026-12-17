@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         Astra Oto Teklif (numara listesiyle)
-// @version      3.6
+// @version      4.0
 // @description  Poliçe numaralarını yapıştırırsın; her biri için yenileme, İLERİ, Seç, SBM OTO, İLERİ x3, Sanal POS ve TEKLİF KAYIT adımlarını sırayla yapar. Poliçeyi kesmez, ödeme onaylamaz.
 // @match        https://astra.anadolusigorta.com.tr/*
 // @run-at       document_idle
@@ -152,11 +152,22 @@
         }
         adim(tabloVar ? 'Teklif tablosu geldi' : 'Tablo 60 sn içinde gelmedi, yine de deniyorum');
         let acildi = false;
-        for (let deneme = 1; deneme <= 8 && !acildi; deneme++) {
-            const fab = await bul('#astra-fab', 45000, gorunur).catch(e => { if (/durduruldu/.test(e.message)) throw e; return null; });
-            if (!fab) { adim('Teklif düğmesi henüz çıkmadı (Evrak listesinde Teklif yok), bekliyorum (' + deneme + '/8)'); continue; }
-            adim(deneme === 1 ? 'Teklif düğmesi çıktı, 7 sn bekleyip basacağım' : 'PDF henüz hazır değil, 7 sn sonra tekrar basacağım (' + deneme + '/8)');
-            await bekle(7000);
+        for (let deneme = 1; deneme <= 25 && !acildi; deneme++) {
+            const fab = await bul('#astra-fab', 30000, gorunur).catch(e => { if (/durduruldu/.test(e.message)) throw e; return null; });
+            if (!fab && (D.yenileme || 0) < 2) {   // elle arayınca düğme geliyor: sayfayı yenileyip tekrar dene
+                D.yenileme = (D.yenileme || 0) + 1; kaydet();
+                adim('Teklif düğmesi çıkmadı → sayfayı yenileyip tekrar deneyeceğim (' + D.yenileme + '/2)');
+                await bekle(500); location.reload();
+                await new Promise(() => {});
+            }
+            if (!fab) { adim('Teklif düğmesi henüz çıkmadı (Evrak listesinde Teklif yok), bekliyorum (' + deneme + '/25)'); continue; }
+            adim(deneme === 1 ? 'Teklif düğmesi çıktı, 7 sn bekleyip basacağım' : 'PDF henüz hazır değil, 3 sn sonra tekrar basacağım (' + deneme + '/25)');
+            // Evrak listesinde TEKLİF kartı (Teklif no ile) görünmeden basma
+            const kartVar = () => !!document.querySelector('#carouselImages li.astra-doc-teklif .thumbnail > a');
+            const tk = Date.now();
+            while (!kartVar() && Date.now() - tk < 60000) { if (!D.calis) throw new Error('durduruldu'); await bekle(300); }
+            adim(kartVar() ? 'Evrak listesinde TEKLİF kartı var' : 'TEKLİF kartı 60 sn içinde gelmedi, yine de basıyorum');
+            await bekle(deneme === 1 ? 7000 : 3000);
             fab.click();
             adim('📄 Teklif düğmesine bastım, teklif hazırlanıyor');
             const t1 = Date.now();
@@ -173,7 +184,7 @@
             }
             if (!acildi) { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); await bekle(800); }
         }
-        if (!acildi) throw new Error('Teklif PDF\'i hazır olmadı (8 denemede)');
+        if (!acildi) throw new Error('Teklif PDF\'i hazır olmadı (25 denemede)');
         const dl = await bul('a[data-dl]', 60000, gorunur);
         const t0 = Date.now();
         while (/hazırlanıyor, lütfen bekle/i.test(document.body.innerText)) {
@@ -333,7 +344,7 @@
         adim('Ödeme tipi Sanal POS seçildi');
         // 8) TEKLİF KAYIT
         izle = false;   // bundan sonra çıkan pencereler sonuç penceresidir, aşağıda ayrıca işlenir
-        D.faz = 'kayit'; D.faz_no = no; D.faz_ad = ad; D.tekNo = ''; kaydet();   // sayfa değişirse kaldığımız yerden devam
+        D.yenileme = 0; D.faz = 'kayit'; D.faz_no = no; D.faz_ad = ad; D.tekNo = ''; kaydet();   // sayfa değişirse kaldığımız yerden devam
         await tikla('#btn_TeklifKayit', 30000);
         adim('TEKLİF KAYIT\'a bastım, sonuç bekleniyor');
         await islemBitsin();
