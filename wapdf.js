@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         WhatsApp Web - PDF Önizleme + Numara Kopyalama + Sorunları Çöz
 // @namespace    http://tampermonkey.net/
-// @version      7.1
+// @version      7.3
 // @description  WhatsApp Web: PDF'e tıklayınca kendi önizlememiz (PDF.js: seç/kopyala, ara, yazdır, indir) + +90 numaralarını tıkla-kopyala (+90 hariç) + WhatsApp menüsünün en üstüne "Sorunları çöz" (komple yenileme) + boş alana sağ tık menüsü.
 // @author       Yasinjo Remix
 // @match        https://web.whatsapp.com/*
@@ -1411,10 +1411,57 @@
         window.print();
     }
 
+    // Temiz yazdırma: WhatsApp'ın koca sayfasını değil, yalnız PDF sayfalarının resimlerini içeren küçük görünmez çerçeveyi yazdırır.
+    // (Büyük/resimli PDF'lerde Chrome koca sayfanın önizlemesini çıkaramayıp "Yazdırma önizleme başarısız oldu" diyordu)
+    let printFrame = null;
+    function printViaFrame(onFail) {
+        const canvases = Array.from(document.querySelectorAll('#wa-pdf-pages .wa-page canvas')).filter(c => c.width > 0 && c.height > 0);
+        if (!canvases.length) { onFail(); return; }
+        if (printFrame) { try { printFrame.remove(); } catch (e) { /* sessizce geç */ } printFrame = null; }
+        const urls = [];
+        const temizle = () => {
+            urls.forEach(u => { try { URL.revokeObjectURL(u); } catch (e) { /* sessizce geç */ } });
+            if (printFrame) { try { printFrame.remove(); } catch (e) { /* sessizce geç */ } printFrame = null; }
+        };
+        let bitti = false;
+        const basarisiz = () => { if (bitti) return; bitti = true; temizle(); onFail(); };
+        Promise.all(canvases.map(c => new Promise((res, rej) => {
+            try { c.toBlob(b => { if (!b) rej(new Error('blob')); else { const u = URL.createObjectURL(b); urls.push(u); res(u); } }, 'image/jpeg', 0.95); } catch (e) { rej(e); }
+        }))).then(list => {
+            const fr = document.createElement('iframe');
+            fr.setAttribute('aria-hidden', 'true');
+            fr.style.cssText = 'position:fixed;right:0;bottom:0;width:1px;height:1px;border:0;opacity:0;pointer-events:none;';
+            printFrame = fr;
+            document.body.appendChild(fr);
+            const doc = fr.contentDocument;
+            doc.open();
+            doc.write('<!doctype html><html><head><meta charset="utf-8"><style>@page{margin:0}html,body{margin:0;padding:0;background:#fff}img{display:block;width:100%;height:auto;max-height:100vh;object-fit:contain;break-after:page;page-break-after:always;break-inside:avoid}img:last-child{break-after:auto;page-break-after:auto}</style></head><body></body></html>');
+            doc.close();
+            let kalan = list.length, bozuk = false;
+            const hazir = () => {
+                if (bitti) return;
+                if (bozuk) { basarisiz(); return; }
+                bitti = true;
+                const w = fr.contentWindow;
+                const son = () => { try { w.removeEventListener('afterprint', son); } catch (e) { /* sessizce geç */ } setTimeout(temizle, 500); };
+                try { w.addEventListener('afterprint', son); } catch (e) { /* sessizce geç */ }
+                setTimeout(temizle, 10 * 60 * 1000);   // yedek temizlik
+                try { w.focus(); w.print(); } catch (e) { temizle(); onFail(); }
+            };
+            list.forEach(u => {
+                const im = doc.createElement('img');
+                im.onload = () => { if (--kalan === 0) hazir(); };
+                im.onerror = () => { bozuk = true; if (--kalan === 0) hazir(); };
+                im.src = u;
+                doc.body.appendChild(im);
+            });
+        }).catch(basarisiz);
+    }
+
     function printPdf() {
         if (pdfReady) {
-            // Sayfa yazdırma CSS'i + satır içi koruma: sadece önizleme sayfaları çıkar
-            printWithGuard();
+            // Önce temiz çerçeveden yazdır; olmazsa eski yöntem (sayfa CSS'i + satır içi koruma)
+            printViaFrame(printWithGuard);
         } else if (currentUrl) {
             window.open(currentUrl, '_blank');
         }
@@ -2370,6 +2417,7 @@
                 const r = el.getBoundingClientRect();
                 if (r.width < 24 || r.width > 64 || r.height < 24 || r.height > 64) return;
                 if (r.top < 0 || r.bottom > 96 || r.left > window.innerWidth * 0.45) return;
+                if ((el.textContent || '').trim().length > 1) return;   // yazılı düğme = filtre çipi (Tümü, Okunmamış...), başlık simgesi değil
                 out.push({ el: el, r: r });
             });
             out.sort((x, y) => x.r.left - y.r.left);
@@ -2427,22 +2475,28 @@
             return kit;
         }
 
+        const CIP_RE = /(Okunmamış|Favoriler|Gruplar|Unread|Favorites|Groups)/;
         let kitTick = 0;
         function injectKit() {
             if (!document.body) return;
             let ex = document.getElementById('wa-fix-kit');
             if (ex && ex.closest('[data-testid^="navbar"], #wa-fix-ver')) { ex.remove(); ex = null; }   // sol şeride kaçmışsa geri al
+            if (ex && ex.parentElement && CIP_RE.test(ex.parentElement.textContent || '')) { ex.remove(); ex = null; }   // filtre çipleri şeridine kaymışsa geri al
             // Zaten yerinde ve bağlıysa hiçbir şey yapma (ucuz çıkış)
             if (ex && ex.isConnected && ex.parentElement && ex.parentElement.isConnected) {
                 if (ex.dataset.mode === 'inline') return;
                 if ((++kitTick) % 6 !== 0) return;      // sabit modda 6 turda bir yeniden dene
             }
             const btn = findSideMenuBtn();
+            let anchor0 = null, parent0 = null;
             if (btn) {
-                let anchor = btn, d = 0;
-                while (anchor.parentElement && anchor.parentElement.children.length === 1 && d < 4) { anchor = anchor.parentElement; d++; }
-                const parent = anchor.parentElement;
-                if (!parent) return;
+                anchor0 = btn; let d0 = 0;
+                while (anchor0.parentElement && anchor0.parentElement.children.length === 1 && d0 < 4) { anchor0 = anchor0.parentElement; d0++; }
+                parent0 = anchor0.parentElement;
+                if (parent0 && CIP_RE.test(parent0.textContent || '')) { anchor0 = null; parent0 = null; }   // filtre çipleri şeridi: buraya koyma, sabit moda geç
+            }
+            if (btn && anchor0 && parent0) {
+                const anchor = anchor0, parent = parent0;
                 if (ex) ex.remove();
                 const kit = makeKit();
                 kit.dataset.mode = 'inline';
