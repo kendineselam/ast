@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         Astra Oto Teklif (numara listesiyle)
-// @version      3.4
+// @version      3.5
 // @description  Poliçe numaralarını yapıştırırsın; her biri için yenileme, İLERİ, Seç, SBM OTO, İLERİ x3, Sanal POS ve TEKLİF KAYIT adımlarını sırayla yapar. Poliçeyi kesmez, ödeme onaylamaz.
 // @match        https://astra.anadolusigorta.com.tr/*
 // @run-at       document_idle
@@ -154,8 +154,8 @@
         let acildi = false;
         for (let deneme = 1; deneme <= 8 && !acildi; deneme++) {
             const fab = await bul('#astra-fab', 25000, gorunur);
-            adim(deneme === 1 ? 'Teklif düğmesi çıktı, 5 sn bekleyip basacağım' : 'PDF henüz hazır değil, 5 sn sonra tekrar basacağım (' + deneme + '/6)');
-            await bekle(5000);
+            adim(deneme === 1 ? 'Teklif düğmesi çıktı, 7 sn bekleyip basacağım' : 'PDF henüz hazır değil, 7 sn sonra tekrar basacağım (' + deneme + '/8)');
+            await bekle(7000);
             fab.click();
             adim('📄 Teklif düğmesine bastım, teklif hazırlanıyor');
             const t1 = Date.now();
