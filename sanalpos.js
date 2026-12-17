@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         Sanal POS: 3D'siz seç + Kart Ekle
-// @version      1.0
+// @version      1.2
 // @description  ssoasos Ödemeler (Sanal POS) ekranında "3D'siz Tahsilat" kutusunu seçer, sonra "Kart Ekle" düğmesine basar. Ödemeyi ONAYLAMAZ, poliçeyi KESMEZ.
 // @match        https://ssoasos.anadolusigorta.com.tr/*
 // @run-at       document_idle
@@ -45,26 +45,41 @@
         } catch (e) { /* başka siteden çerçeve: atla */ }
     }
 
+    const KUTU_ID = 'IDITForm@afsPaymentRulesVO@isNot3DPayment';   // 3D'siz Tahsilat kutusunun gerçek adı (sayfadan yakalandı)
+
     function hedefBul() {
-        const l = []; belgeler(window.top, l, 0);
-        for (const d of l) {
+        const l = []; belgeler(window, l, 0);
+        try { if (window.top !== window) belgeler(window.top, l, 0); } catch (e) { /* üst sayfa başka siteden */ }
+        const tek = Array.from(new Set(l));
+        let sayfaVar = false;
+        for (const d of tek) {
             try {
                 if (!SAYFA.test(d.location.href)) continue;
                 const btn = d.getElementById('addAfsNewCreditCard');
                 if (!btn) continue;
-                let cb = null, lbl = null;
-                d.querySelectorAll('.checkbox-container').forEach(c => {
-                    const t = fold(c.textContent);
-                    if (!cb && /^3d ?siz tahsilat$/.test(t)) { cb = c.querySelector('input[type=checkbox]'); lbl = c.querySelector('label'); }
-                });
-                if (cb) return { d, btn, cb, lbl };
+                sayfaVar = true;
+                // 1) kutuyu gerçek adıyla bul: etiket (küçük 20x14 kutu) + girdi
+                const lab = d.querySelector('label[for="' + KUTU_ID + '"]');
+                const inp = d.getElementById(KUTU_ID) || d.querySelector('[name="' + KUTU_ID + '"]');
+                let c = (lab && lab.parentElement) || (inp && inp.parentElement) || null;
+                // 2) bulunamazsa yazısına göre ara
+                if (!lab && !inp) {
+                    d.querySelectorAll('.checkbox-container').forEach(x => { if (!c && /^3d ?siz tahsilat$/.test(fold(x.textContent))) c = x; });
+                    if (!c) continue;
+                }
+                const cb = (inp && /^(checkbox|radio)$/i.test(inp.type)) ? inp : (c && c.querySelector('input[type=checkbox]'));
+                const hid = (inp && !cb) ? inp : null;
+                const secili = () => cb ? cb.checked : (hid ? /^true$/i.test(String(hid.value)) : (lab ? /^true$/i.test(lab.title || '') : false));
+                const tiklar = [lab, cb, c && c.querySelector('span,i,a'), c].filter(Boolean);
+                return { d, btn, c, cb, hid, secili, tiklar, sayfaVar: true };
             } catch (e) { /* sessizce geç */ }
         }
-        return null;
+        return sayfaVar ? { sayfaVar: true } : null;
     }
 
     // Aynı işlem (alt oturum) için yalnız bir kere çalış: Kart Ekle sayfayı yeniler, tekrar tekrar basmasın
     function anahtar(d) {
+        try { const m = /subSessionId=(-?\d+)/.exec(d.location.href); if (m) return m[1]; } catch (e) { /* aşağıdaki yedek */ }
         try { const i = d.querySelector('input[name="com.idit.web.subSessionId"]'); if (i && i.value) return String(i.value); } catch (e) { /* yedek */ }
         return 'tek';
     }
@@ -76,14 +91,16 @@
         const k = anahtar(h.d);
         yapildiYaz(k);   // önce işaretle: yarıda kalsa bile sayfa yenilenince döngüye girmesin
         // 1) 3D'siz Tahsilat
-        if (!h.cb.checked) {
+        if (!h.secili()) {
             mesaj("3D'siz tahsilatı seçiyorum");
             await bekle(SURE);
-            try { h.cb.click(); } catch (e) { /* aşağıda dene */ }
-            await bekle(400);
-            if (!h.cb.checked && h.lbl) { try { h.lbl.click(); } catch (e) { /* sessizce geç */ } }
-            for (let i = 0; i < 10 && !h.cb.checked; i++) await bekle(300);
-            if (!h.cb.checked) return;   // seçilemediyse Kart Ekle'ye BASMA
+            for (const el of h.tiklar) {
+                if (h.secili()) break;
+                try { el.click(); } catch (e) { /* sıradakini dene */ }
+                for (let i = 0; i < 4 && !h.secili(); i++) await bekle(150);
+            }
+            for (let i = 0; i < 6 && !h.secili(); i++) await bekle(250);
+            if (!h.secili()) { mesaj("3D'siz kutusunu işaretleyemedim, sen işaretle"); return; }   // seçilemediyse Kart Ekle'ye BASMA
         }
         // 2) Kart Ekle
         for (let i = 0; i < 10 && h.btn.getAttribute('disabled') && h.btn.getAttribute('disabled') !== 'false'; i++) await bekle(300);
@@ -93,16 +110,21 @@
     }
 
     if (!AKTIF) return;
-    let deneme = 0;
+    let deneme = 0, gorulen = 0, uyarildi = false;
     const t = setInterval(() => {
         if (calisiyor) return;
-        if (++deneme > 400) { clearInterval(t); return; }   // ~4 dk sonra vazgeç
+        ++deneme;
         try {
             const h = hedefBul();
             if (!h) return;
+            if (!h.c) {   // sayfa var ama kutu bulunamadı: 8 sn sonra ekranda söyle (bir kere)
+                gorulen++;
+                if (gorulen > 10 && !uyarildi) { uyarildi = true; mesaj("Sanal POS: 3D'siz kutusunu bulamadım"); }
+                return;
+            }
             if (yapildiMi(anahtar(h.d))) return;
             calisiyor = true;
             akis(h).catch(() => { }).then(() => { calisiyor = false; });
         } catch (e) { /* sessizce geç */ }
-    }, 600);
+    }, 800);
 })();
