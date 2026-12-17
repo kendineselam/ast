@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         Astra Oto Teklif (numara listesiyle)
-// @version      3.3
+// @version      3.4
 // @description  Poliçe numaralarını yapıştırırsın; her biri için yenileme, İLERİ, Seç, SBM OTO, İLERİ x3, Sanal POS ve TEKLİF KAYIT adımlarını sırayla yapar. Poliçeyi kesmez, ödeme onaylamaz.
 // @match        https://astra.anadolusigorta.com.tr/*
 // @run-at       document_idle
@@ -151,22 +151,11 @@
             await bekle(300);
         }
         adim(tabloVar ? 'Teklif tablosu geldi' : 'Tablo 60 sn içinde gelmedi, yine de deniyorum');
-        // Sayfanın altında "Teklif" evrakı görünmeden Teklif düğmesine basma
-        adim('Sayfanın altında "Teklif" yazısı bekleniyor');
-        let altVar = false;
-        const ta = Date.now();
-        while (Date.now() - ta < 60000) {
-            if (altaTeklifVar()) { altVar = true; break; }
-            if (!D.calis) throw new Error('durduruldu');
-            await bekle(300);
-        }
-        adim(altVar ? 'Altta "Teklif" yazısı geldi' : 'Altta "Teklif" yazısı 60 sn içinde gelmedi, yine de deniyorum');
-        if (altVar) await bekle(1000);
         let acildi = false;
-        for (let deneme = 1; deneme <= 6 && !acildi; deneme++) {
+        for (let deneme = 1; deneme <= 8 && !acildi; deneme++) {
             const fab = await bul('#astra-fab', 25000, gorunur);
-            adim(deneme === 1 ? 'Teklif düğmesi çıktı, ' + (tabloVar ? '2' : '5') + ' sn bekleyip basacağım' : 'PDF henüz hazır değil, 5 sn sonra tekrar basacağım (' + deneme + '/6)');
-            await bekle(deneme === 1 && tabloVar ? 2000 : 5000);
+            adim(deneme === 1 ? 'Teklif düğmesi çıktı, 5 sn bekleyip basacağım' : 'PDF henüz hazır değil, 5 sn sonra tekrar basacağım (' + deneme + '/6)');
+            await bekle(5000);
             fab.click();
             adim('📄 Teklif düğmesine bastım, teklif hazırlanıyor');
             const t1 = Date.now();
@@ -183,7 +172,7 @@
             }
             if (!acildi) { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); await bekle(800); }
         }
-        if (!acildi) throw new Error('Teklif PDF\'i hazır olmadı (6 denemede)');
+        if (!acildi) throw new Error('Teklif PDF\'i hazır olmadı (8 denemede)');
         const dl = await bul('a[data-dl]', 60000, gorunur);
         const t0 = Date.now();
         while (/hazırlanıyor, lütfen bekle/i.test(document.body.innerText)) {
