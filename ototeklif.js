@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         Astra Oto Teklif (numara listesiyle)
-// @version      3.0
+// @version      3.2
 // @description  Poliçe numaralarını yapıştırırsın; her biri için yenileme, İLERİ, Seç, SBM OTO, İLERİ x3, Sanal POS ve TEKLİF KAYIT adımlarını sırayla yapar. Poliçeyi kesmez, ödeme onaylamaz.
 // @match        https://astra.anadolusigorta.com.tr/*
 // @run-at       document_idle
@@ -133,11 +133,40 @@
 
     // Teklif oluştuktan sonra: sol alttaki "📄 Teklif" düğmesi → pencerede İNDİR (adı anatema.js kendi verir: müşteri adı + ürün + TEKLİF)
     async function teklifIndir() {
-        const fab = await bul('#astra-fab', 25000, gorunur);
-        adim('Teklif düğmesi çıktı, 3-5 sn bekleyip basacağım');
-        await bekle(3000 + Math.floor(Math.random() * 2000));
-        fab.click();
-        adim('📄 Teklif düğmesine bastım, teklif hazırlanıyor');
+        izle = false;   // bu aşamada çıkan pencereleri aşağıda kendimiz işliyoruz
+        // Teklif tablosu (Teklif No ... İncele) gelmeden Teklif düğmesine basma
+        adim('Teklif tablosu (İncele satırı) bekleniyor');
+        let tabloVar = false;
+        const tt = Date.now();
+        while (Date.now() - tt < 60000) {
+            const r = Array.from(document.querySelectorAll('#DataTableTeklifler tbody tr')).find(x => !x.classList.contains('dataTables_empty') && (/İncele/i.test(x.textContent) || /\d{8,}\/\d+/.test(x.textContent)));
+            if (r) { tabloVar = true; break; }
+            if (!D.calis) throw new Error('durduruldu');
+            await bekle(300);
+        }
+        adim(tabloVar ? 'Teklif tablosu geldi' : 'Tablo 60 sn içinde gelmedi, yine de deniyorum');
+        let acildi = false;
+        for (let deneme = 1; deneme <= 6 && !acildi; deneme++) {
+            const fab = await bul('#astra-fab', 25000, gorunur);
+            adim(deneme === 1 ? 'Teklif düğmesi çıktı, ' + (tabloVar ? '2' : '5') + ' sn bekleyip basacağım' : 'PDF henüz hazır değil, 5 sn sonra tekrar basacağım (' + deneme + '/6)');
+            await bekle(deneme === 1 && tabloVar ? 2000 : 5000);
+            fab.click();
+            adim('📄 Teklif düğmesine bastım, teklif hazırlanıyor');
+            const t1 = Date.now();
+            while (Date.now() - t1 < 60000) {
+                const m = bootboxKapat();
+                if (m) {
+                    if (/oluşturma işlemi devam|tekrar kontrol/i.test(m)) { adim('Astra: "PDF oluşturma işlemi devam ediyor" → TAMAM, tekrar deneyeceğim'); break; }
+                    throw new Error(m.replace(/^Hata\s*:\s*/i, ''));
+                }
+                const d0 = document.querySelector('a[data-dl]');
+                if (d0 && gorunur(d0)) { acildi = true; break; }
+                if (!D.calis) throw new Error('durduruldu');
+                await bekle(300);
+            }
+            if (!acildi) { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); await bekle(800); }
+        }
+        if (!acildi) throw new Error('Teklif PDF\'i hazır olmadı (6 denemede)');
         const dl = await bul('a[data-dl]', 60000, gorunur);
         const t0 = Date.now();
         while (/hazırlanıyor, lütfen bekle/i.test(document.body.innerText)) {
