@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Astr
 // @namespace    astra-sade-tema
-// @version      11.7
+// @version      11.8
 // @description  Anadolu Sigorta Astra arayüzünü sadeleştirir, modern ve profesyonel bir görünüm verir
 // @match        https://astra.anadolusigorta.com.tr/*
 // @match        https://asenta.anadolusigorta.com.tr/*
@@ -695,7 +695,7 @@ if (/^asenta\./i.test(location.hostname)) {
   };
   if (document.body) baslat();
   else document.addEventListener('DOMContentLoaded', baslat);
-})()
+})();
 } else
 (function () {
     'use strict';
@@ -722,6 +722,16 @@ if (/^asenta\./i.test(location.hostname)) {
         // Hız anahtarı: 😉 menüsünden (ve 🐱 menüsünden) MAKSİMUM <-> NORMAL arasında geçilir; seçim hatırlanır
         try { window.__astraHizMaks = localStorage.getItem('astra_hiz') !== '0'; } catch (e) { window.__astraHizMaks = true; }
         window.__astraHizCevir = () => { window.__astraHizMaks = !window.__astraHizMaks; try { localStorage.setItem('astra_hiz', window.__astraHizMaks ? '1' : '0'); } catch (e) { /* sessizce geç */ } return window.__astraHizMaks; };
+        // Evet/Hayır büyük düğmeleri: varsayılan KAPALI (Astra'nın kendi görünümü); menüden açılıp kapanır, seçim hatırlanır
+        window.__astraEhAcik = () => { try { return localStorage.getItem('astra_eh') === '1'; } catch (e) { return false; } };
+        window.__astraEhYazi = () => window.__astraEhAcik() ? 'Evet/Hayır düğmeleri: eski haline dön' : 'Evet/Hayır düğmeleri: büyük yap';
+        window.__astraEhCevir = () => {
+            const v = !window.__astraEhAcik();
+            try { localStorage.setItem('astra_eh', v ? '1' : '0'); } catch (e) { /* sessizce geç */ }
+            const st = document.getElementById('astra-eh-css'); if (st) st.disabled = !v;
+            if (!v) document.querySelectorAll('.astra-sec-e, .astra-sec-h').forEach(l => l.classList.remove('astra-sec-e', 'astra-sec-h'));
+            return v;
+        };
         window.__astraHizYazi = () => window.__astraHizMaks !== false ? '\uD83D\uDC22 Normal hıza dön' : '\u26A1 Maksimum hıza geç';   // düğme, basınca GİDECEĞİ hızı yazar
         if (TIMER_CARPAN < 1) {
             const st = window.setTimeout;
@@ -2715,10 +2725,13 @@ if (/^asenta\./i.test(location.hostname)) {
             '<div class="ag-h" style="padding-top:12px;">Ayarlar</div>' +
             '<button type="button" class="ag-i ag-set" data-son><span class="ag-ic" style="background:#64748b;">👁</span><span><div class="ag-t" data-sont></div><div class="ag-s">Ana sayfadaki "Son İşlem Yapılan" kutuları</div></span></button>' +
             '<button type="button" class="ag-i ag-set" data-hiz><span class="ag-ic" style="background:#f59e0b;">⚡</span><span><div class="ag-t" data-hizt></div><div class="ag-s">Sayfanın içindeki beklemeler</div></span></button>' +
+            '<button type="button" class="ag-i ag-set" data-eh><span class="ag-ic" style="background:#64748b;">☑</span><span><div class="ag-t" data-eht></div><div class="ag-s">Sorulardaki Evet / Hayır seçimleri</div></span></button>' +
             '<div data-t></div></div>';
         const menu = w.querySelector('[data-m]'), msg = w.querySelector('[data-t]');
         const hizT = w.querySelector('[data-hizt]'); if (window.__astraHizYazi) hizT.textContent = window.__astraHizYazi();
         w.querySelector('[data-hiz]').addEventListener('click', e => { e.stopPropagation(); if (window.__astraHizCevir) { window.__astraHizCevir(); hizT.textContent = window.__astraHizYazi(); const kh = document.getElementById('astra-kedi-hiz'); if (kh) kh.textContent = window.__astraHizYazi(); } });
+        const ehT = w.querySelector('[data-eht]'); if (window.__astraEhYazi) ehT.textContent = window.__astraEhYazi();
+        w.querySelector('[data-eh]').addEventListener('click', e => { e.stopPropagation(); if (window.__astraEhCevir) { window.__astraEhCevir(); ehT.textContent = window.__astraEhYazi(); const ke = document.getElementById('astra-kedi-eh'); if (ke) ke.textContent = window.__astraEhYazi(); } });
         const sonBtn = w.querySelector('[data-son]');
         w.querySelector('[data-sont]').textContent = sonGoster() ? 'Son işlemler: AÇIK (gizle)' : 'Son işlemler: GİZLİ (göster)';
         sonBtn.addEventListener('click', e => { e.stopPropagation(); sonCevir(); });
@@ -2751,6 +2764,7 @@ if (/^asenta\./i.test(location.hostname)) {
             tik(SEC) + '{content:"\\2713";font-weight:900;margin-right:5px;font-size:13px;}'
         ].join('\n');
         (document.head || document.documentElement).appendChild(st);
+        st.disabled = !(window.__astraEhAcik && window.__astraEhAcik());
         // Basar basmaz yansın: Astra cevabı sunucuya gönderip soruyu yeniden çizene kadar beklemeden düğmeyi yak
         const temizle = () => {
             document.querySelectorAll('label.soruRadioButton.astra-sec-e, label.soruRadioButton.astra-sec-h').forEach(l => {
@@ -2760,6 +2774,7 @@ if (/^asenta\./i.test(location.hostname)) {
         };
         document.addEventListener('click', e => {
             try {
+                if (!(window.__astraEhAcik && window.__astraEhAcik())) return;
                 const l = e.target.closest && e.target.closest('.question-row label.soruRadioButton');
                 if (!l) return;
                 const inp = document.getElementById(l.getAttribute('for'));
@@ -3243,10 +3258,13 @@ if (/^asenta\./i.test(location.hostname)) {
                 '<button type="button" id="astra-kedi-an"></button>' +
                 '<div class="kt">AYAR</div>' +
                 '<button type="button" id="astra-kedi-ay"></button>' +
-                '<button type="button" id="astra-kedi-hiz"></button>';
+                '<button type="button" id="astra-kedi-hiz"></button>' +
+                '<button type="button" id="astra-kedi-eh"></button>';
             k.addEventListener('click', e => { e.preventDefault(); e.stopPropagation(); m.style.display = m.style.display === 'block' ? 'none' : 'block'; });
             m.querySelector('#astra-kedi-an').addEventListener('click', e => { e.stopPropagation(); sonAnlik(); m.style.display = 'none'; });
             m.querySelector('#astra-kedi-ay').addEventListener('click', e => { e.stopPropagation(); sonCevir(); });
+            const ke = m.querySelector('#astra-kedi-eh'); if (window.__astraEhYazi) ke.textContent = window.__astraEhYazi();
+            ke.addEventListener('click', e => { e.stopPropagation(); if (window.__astraEhCevir) { window.__astraEhCevir(); ke.textContent = window.__astraEhYazi(); const et = document.querySelector('#astra-go [data-eht]'); if (et) et.textContent = window.__astraEhYazi(); } });
             const kh = m.querySelector('#astra-kedi-hiz'); if (window.__astraHizYazi) kh.textContent = window.__astraHizYazi();
             kh.addEventListener('click', e => { e.stopPropagation(); if (window.__astraHizCevir) { window.__astraHizCevir(); kh.textContent = window.__astraHizYazi(); const ht = document.querySelector('#astra-go [data-hizt]'); if (ht) ht.textContent = window.__astraHizYazi(); } });
             document.addEventListener('click', e => { if (!m.contains(e.target) && e.target !== k) m.style.display = 'none'; }, true);
