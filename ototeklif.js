@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         Astra Oto Teklif (numara listesiyle)
-// @version      2.3
+// @version      2.4
 // @description  Poliçe numaralarını yapıştırırsın; her biri için yenileme, İLERİ, Seç, SBM OTO, İLERİ x3, Sanal POS ve TEKLİF KAYIT adımlarını sırayla yapar. Poliçeyi kesmez, ödeme onaylamaz.
 // @match        https://astra.anadolusigorta.com.tr/*
 // @run-at       document_idle
@@ -14,6 +14,7 @@
 
     const CREATE_RE = /\/WebInsurance\.Live\/Production\/Create/i;
     const CREATE_URL = '/WebInsurance.Live/Production/Create';
+    const HOME_URL = '/WebInsurance.Live/home/index';   // her sonraki numarada önce buraya, sonra Create'e
     const KEY = 'otoTeklifDurum';
     const ADIM_MAX = 60000;      // bir adım en çok bu kadar beklenir
     const bekle = ms => new Promise(r => setTimeout(r, ms));
@@ -365,7 +366,7 @@
                 const art = D.sonuc.slice(-3).every(x => x.durum !== 'TEKLİF OLDU') && D.sonuc.length >= 3;
                 if (art) { D.calis = false; D.sebep = 'Üst üste 3 numara olmadı, durdum. Excel indirildi.'; kaydet(); excelIndir(); }
                 kaydet(); panelYenile();
-                if (D.calis && D.i < D.liste.length) { adim('Sıradaki numara için Astra ana sayfasına gidiyorum (baştan başlayacak)'); await bekle(1000); location.href = '/'; return; }   // sonraki numara: Astra'nın başından, taze
+                if (D.calis && D.i < D.liste.length) { adim('Sıradaki numara için Astra ana sayfasına (home/index) gidiyorum'); await bekle(1000); location.href = HOME_URL; return; }   // sonraki numara: Astra'nın başından, taze
             }
             if (D.calis && D.i >= D.liste.length) { D.calis = false; D.sebep = 'Bitti. Excel indirildi.'; kaydet(); excelIndir(); }
         } finally { kosuyor = false; panelYenile(); }
