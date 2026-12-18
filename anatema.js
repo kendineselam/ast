@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Astr
 // @namespace    astra-sade-tema
-// @version      12.0
+// @version      12.1
 // @description  Anadolu Sigorta Astra arayüzünü sadeleştirir, modern ve profesyonel bir görünüm verir
 // @match        https://astra.anadolusigorta.com.tr/*
 // @match        https://asenta.anadolusigorta.com.tr/*
@@ -3104,6 +3104,8 @@ if (/^asenta\./i.test(location.hostname)) {
             '#ap-panel .ap-tx b{display:block;color:#0f766e;font-size:13px;margin-bottom:5px;}',
             '#ap-panel textarea{width:100%;height:34px;resize:none;border:1.5px solid #99f6e4;border-radius:8px;padding:6px 10px;font-size:12.5px;background:#fff;}',
             '#ap-panel textarea:focus{outline:none;border-color:#0d9488;}',
+            '#ap-panel textarea{transition:height .15s;}',
+            '#ap-panel textarea:focus{height:240px;resize:vertical;overflow:auto;white-space:pre-wrap;line-height:1.5;}',   // tıklayınca açılır: diploma no vb. tamamı görünür
             '#ap-doldur{border:1px solid #0b5f58;background:linear-gradient(180deg,#2dd4bf,#0d9488 55%,#0f766e);color:#fff;font-weight:800;font-size:13px;padding:10px 20px;border-radius:999px;box-shadow:0 3px 10px rgba(13,148,136,.4),inset 0 1px 0 rgba(255,255,255,.4);cursor:pointer;white-space:nowrap;}',
             '#ap-doldur{transition:opacity .2s,filter .2s;}',
             '#ap-doldur:hover{filter:brightness(1.07);}',
