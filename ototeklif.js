@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         Astra Oto Teklif (numara listesiyle)
-// @version      4.2
+// @version      4.3
 // @description  Poliçe numaralarını yapıştırırsın; her biri için yenileme, İLERİ, Seç, SBM OTO, İLERİ x3, Sanal POS ve TEKLİF KAYIT adımlarını sırayla yapar. Poliçeyi kesmez, ödeme onaylamaz.
 // @match        https://astra.anadolusigorta.com.tr/*
 // @run-at       document_idle
@@ -139,6 +139,7 @@
 
     // Teklif oluştuktan sonra: sol alttaki "📄 Teklif" düğmesi → pencerede İNDİR (adı anatema.js kendi verir: müşteri adı + ürün + TEKLİF)
     async function teklifIndir() {
+        if (typeof D.gor !== 'number') D.gor = 0;
         izle = false;   // bu aşamada çıkan pencereleri aşağıda kendimiz işliyoruz
         // Teklif tablosu (Teklif No ... İncele) gelmeden Teklif düğmesine basma
         adim('Teklif tablosu (İncele satırı) bekleniyor');
@@ -162,13 +163,25 @@
             }
             if (!fab) { adim('Teklif düğmesi henüz çıkmadı (Evrak listesinde Teklif yok), bekliyorum (' + deneme + '/25)'); continue; }
             adim(deneme === 1 ? 'Teklif düğmesi çıktı, 10 sn bekleyip basacağım' : 'PDF henüz hazır değil, 3 sn sonra tekrar basacağım (' + deneme + '/25)');
+            // "PDF devam ediyor" dedikten sonra: önce GÖRÜNTÜLE'ye bas (elle aramadaki gibi sayfa verisini yeniler), sonra Teklif düğmesi
+            if (deneme > 1 && D.gor < 4) {
+                const gb = Array.from(document.querySelectorAll('#CNPolicyParam button, #CNPolicyParam a, #CNPolicyParam input[type=button], #CNPolicyParam input[type=submit], button, a.btn, input[type=button]'))
+                    .find(x => gorunur(x) && /^görüntüle$/i.test(temiz(x.textContent || x.value)));
+                if (gb) {
+                    D.gor++; kaydet();
+                    adim('GÖRÜNTÜLE\'ye basıyorum (sayfa verisi yenilensin)');
+                    gb.click();
+                    await islemBitsin().catch(e => { if (/durduruldu/.test(e.message)) throw e; });
+                    await bekle(2500);
+                } else adim('GÖRÜNTÜLE düğmesi bulunamadı, aynen devam ediyorum');
+            }
             // İlk basışta liste henüz açılmamış olur (düğme açar); TAMAM'dan sonraki basışlarda TEKLİF kartı görünmeden basma
             const kartVar = () => !!document.querySelector('#carouselImages li.astra-doc-teklif .thumbnail > a');
             const tk = Date.now();
             while (deneme > 1 && !kartVar() && Date.now() - tk < 60000) { if (!D.calis) throw new Error('durduruldu'); await bekle(300); }
             if (deneme > 1) adim(kartVar() ? 'Evrak listesinde TEKLİF kartı var' : 'TEKLİF kartı 60 sn içinde gelmedi, yine de basıyorum');
             await bekle(deneme === 1 ? 10000 : 3000);
-            fab.click();
+            (document.getElementById('astra-fab') || fab).click();
             adim('📄 Teklif düğmesine bastım, teklif hazırlanıyor');
             const t1 = Date.now();
             while (Date.now() - t1 < 60000) {
@@ -344,7 +357,7 @@
         adim('Ödeme tipi Sanal POS seçildi');
         // 8) TEKLİF KAYIT
         izle = false;   // bundan sonra çıkan pencereler sonuç penceresidir, aşağıda ayrıca işlenir
-        D.yenileme = 0; D.faz = 'kayit'; D.faz_no = no; D.faz_ad = ad; D.tekNo = ''; kaydet();   // sayfa değişirse kaldığımız yerden devam
+        D.yenileme = 0; D.gor = 0; D.faz = 'kayit'; D.faz_no = no; D.faz_ad = ad; D.tekNo = ''; kaydet();   // sayfa değişirse kaldığımız yerden devam
         await tikla('#btn_TeklifKayit', 30000);
         adim('TEKLİF KAYIT\'a bastım, sonuç bekleniyor');
         await islemBitsin();
