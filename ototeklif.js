@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         Astra Oto Teklif (numara listesiyle)
-// @version      4.1
+// @version      4.2
 // @description  Poliçe numaralarını yapıştırırsın; her biri için yenileme, İLERİ, Seç, SBM OTO, İLERİ x3, Sanal POS ve TEKLİF KAYIT adımlarını sırayla yapar. Poliçeyi kesmez, ödeme onaylamaz.
 // @match        https://astra.anadolusigorta.com.tr/*
 // @run-at       document_idle
@@ -161,20 +161,20 @@
                 await new Promise(() => {});
             }
             if (!fab) { adim('Teklif düğmesi henüz çıkmadı (Evrak listesinde Teklif yok), bekliyorum (' + deneme + '/25)'); continue; }
-            adim(deneme === 1 ? 'Teklif düğmesi çıktı, 7 sn bekleyip basacağım' : 'PDF henüz hazır değil, 3 sn sonra tekrar basacağım (' + deneme + '/25)');
+            adim(deneme === 1 ? 'Teklif düğmesi çıktı, 10 sn bekleyip basacağım' : 'PDF henüz hazır değil, 3 sn sonra tekrar basacağım (' + deneme + '/25)');
             // İlk basışta liste henüz açılmamış olur (düğme açar); TAMAM'dan sonraki basışlarda TEKLİF kartı görünmeden basma
             const kartVar = () => !!document.querySelector('#carouselImages li.astra-doc-teklif .thumbnail > a');
             const tk = Date.now();
             while (deneme > 1 && !kartVar() && Date.now() - tk < 60000) { if (!D.calis) throw new Error('durduruldu'); await bekle(300); }
             if (deneme > 1) adim(kartVar() ? 'Evrak listesinde TEKLİF kartı var' : 'TEKLİF kartı 60 sn içinde gelmedi, yine de basıyorum');
-            await bekle(deneme === 1 ? 7000 : 3000);
+            await bekle(deneme === 1 ? 10000 : 3000);
             fab.click();
             adim('📄 Teklif düğmesine bastım, teklif hazırlanıyor');
             const t1 = Date.now();
             while (Date.now() - t1 < 60000) {
                 const m = bootboxKapat();
                 if (m) {
-                    if (/oluşturma işlemi devam|tekrar kontrol/i.test(m)) { adim('Astra: "PDF oluşturma işlemi devam ediyor" → TAMAM, tekrar deneyeceğim'); break; }
+                    if (/oluşturma işlemi devam|tekrar kontrol|beklenmedik hata|Yardım Masası/i.test(m)) { adim('Astra: ' + (/beklenmedik|Yardım/i.test(m) ? '"beklenmedik hata" (çok erken basılmış)' : '"PDF oluşturma işlemi devam ediyor"') + ' → TAMAM, tekrar deneyeceğim'); break; }
                     throw new Error(m.replace(/^Hata\s*:\s*/i, ''));
                 }
                 const d0 = document.querySelector('a[data-dl]');
