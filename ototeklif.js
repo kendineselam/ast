@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         Astra Oto Teklif (numara listesiyle)
-// @version      4.3
+// @version      4.6
 // @description  Poliçe numaralarını yapıştırırsın; her biri için yenileme, İLERİ, Seç, SBM OTO, İLERİ x3, Sanal POS ve TEKLİF KAYIT adımlarını sırayla yapar. Poliçeyi kesmez, ödeme onaylamaz.
 // @match        https://astra.anadolusigorta.com.tr/*
 // @run-at       document_idle
@@ -15,7 +15,8 @@
     const CREATE_RE = /\/WebInsurance\.Live\/Production\/Create\/?$/i;   // tam olarak Create sayfası (CreatePolicyView değil)
     const VIEW_RE = /\/Production\/CreatePolicyView/i;           // teklif oluşunca Astra'nın açtığı sayfa
     const CREATE_URL = '/WebInsurance.Live/Production/Create';
-    const MOLA_MS = 3000;   // her numara bitince sıradakine geçmeden önce mola (Astra'yı yormamak için)
+    const MOLA_MS = 3000;
+    const TAMAM_BEKLE_MS = 6000;   // her numara bitince sıradakine geçmeden önce mola (Astra'yı yormamak için)
     const HOME_URL = '/WebInsurance.Live/home/index';   // her sonraki numarada önce buraya, sonra Create'e
     const KEY = 'otoTeklifDurum';
     const ADIM_MAX = 60000;      // bir adım en çok bu kadar beklenir
@@ -131,6 +132,23 @@
         return [ad, urun, 'TEKLİF'].filter(Boolean).join(' ').toLocaleUpperCase('tr').replace(/[\\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim() + '.pdf';
     }
 
+    // "Lütfen bekleyin" / "İşleminiz yapılıyor" gibi yükleme göstergeleri bitene kadar bekler
+    function yukleniyor() {
+        const p = document.getElementById('divprogress');
+        if (p && gorunur(p)) return true;
+        if (Array.from(document.querySelectorAll('.blockUI, .blockMsg, .blockOverlay, .loading-overlay, .loader, .spinner')).some(gorunur)) return true;
+        return (document.body.innerText || '').split('\n').some(l => /^\s*lütfen bekleyin(iz)?\s*\.*\s*$/i.test(l));
+    }
+    async function yuklemeBitsin(maxMs) {
+        const t0 = Date.now(); let sakin = 0;
+        while (Date.now() - t0 < (maxMs || 60000)) {
+            if (!D.calis) throw new Error('durduruldu');
+            if (yukleniyor()) sakin = 0; else if (++sakin >= 4) return true;
+            await bekle(250);
+        }
+        return false;
+    }
+
     // Sayfanın en altındaki son 130 satırda "Teklif" (evrak) yazısı var mı? Varsa PDF hazır demektir
     function altaTeklifVar() {
         const satirlar = (document.body.innerText || '').split('\n').slice(-130);
@@ -142,6 +160,8 @@
         if (typeof D.gor !== 'number') D.gor = 0;
         izle = false;   // bu aşamada çıkan pencereleri aşağıda kendimiz işliyoruz
         // Teklif tablosu (Teklif No ... İncele) gelmeden Teklif düğmesine basma
+        adim('Sayfadaki "Lütfen bekleyin" göstergesi bitsin diye bekleniyor');
+        await yuklemeBitsin(60000);
         adim('Teklif tablosu (İncele satırı) bekleniyor');
         let tabloVar = false;
         const tt = Date.now();
@@ -165,15 +185,18 @@
             adim(deneme === 1 ? 'Teklif düğmesi çıktı, 10 sn bekleyip basacağım' : 'PDF henüz hazır değil, 3 sn sonra tekrar basacağım (' + deneme + '/25)');
             // "PDF devam ediyor" dedikten sonra: önce GÖRÜNTÜLE'ye bas (elle aramadaki gibi sayfa verisini yeniler), sonra Teklif düğmesi
             if (deneme > 1 && D.gor < 4) {
-                const gb = Array.from(document.querySelectorAll('#CNPolicyParam button, #CNPolicyParam a, #CNPolicyParam input[type=button], #CNPolicyParam input[type=submit], button, a.btn, input[type=button]'))
-                    .find(x => gorunur(x) && /^görüntüle$/i.test(temiz(x.textContent || x.value)));
+                const gb = document.querySelector('button[onclick*="CreatePolicyView.Actions.PolicyView"]') ||
+                    Array.from(document.querySelectorAll('button, a.btn, input[type=button]')).find(x => /görüntüle/i.test(temiz(x.textContent || x.value)));
                 if (gb) {
                     D.gor++; kaydet();
                     adim('GÖRÜNTÜLE\'ye basıyorum (sayfa verisi yenilensin)');
-                    gb.click();
+                    try { gb.click(); } catch (e) { /* geç */ }
                     await islemBitsin().catch(e => { if (/durduruldu/.test(e.message)) throw e; });
                     await bekle(2500);
-                } else adim('GÖRÜNTÜLE düğmesi bulunamadı, aynen devam ediyorum');
+                } else {
+                    adim('GÖRÜNTÜLE düğmesi bulunamadı, sayfanın kendi fonksiyonunu çağırıyorum');
+                    try { const w = window.CreatePolicyView || (typeof unsafeWindow !== 'undefined' && unsafeWindow.CreatePolicyView); w.Actions.PolicyView(); D.gor++; kaydet(); await islemBitsin().catch(() => {}); await bekle(2500); } catch (e) { adim('GÖRÜNTÜLE çağrılamadı: ' + (e && e.message)); }
+                }
             }
             // İlk basışta liste henüz açılmamış olur (düğme açar); TAMAM'dan sonraki basışlarda TEKLİF kartı görünmeden basma
             const kartVar = () => !!document.querySelector('#carouselImages li.astra-doc-teklif .thumbnail > a');
@@ -181,6 +204,7 @@
             while (deneme > 1 && !kartVar() && Date.now() - tk < 60000) { if (!D.calis) throw new Error('durduruldu'); await bekle(300); }
             if (deneme > 1) adim(kartVar() ? 'Evrak listesinde TEKLİF kartı var' : 'TEKLİF kartı 60 sn içinde gelmedi, yine de basıyorum');
             await bekle(deneme === 1 ? 10000 : 3000);
+            await yuklemeBitsin(60000);   // "Lütfen bekleyin" varken basma
             (document.getElementById('astra-fab') || fab).click();
             adim('📄 Teklif düğmesine bastım, teklif hazırlanıyor');
             const t1 = Date.now();
@@ -365,7 +389,12 @@
         let basari = '';
         const hatalar = [];
         const tu = Date.now(); let son = 0;
+        let sabrettim = false;
         while (Date.now() - tu < 9000) {
+            if (!sabrettim) {   // Astra PDF'i arka planda hazırlıyor: başarı penceresinde hemen TAMAM'a basma
+                const bb = Array.from(document.querySelectorAll('.bootbox.modal, .bootbox')).find(gorunur);
+                if (bb && /başarıyla oluşturulmuştur/i.test(bb.textContent)) { sabrettim = true; adim('Teklif oluştu penceresi çıktı, ' + (TAMAM_BEKLE_MS / 1000) + ' sn bekleyip TAMAM\'a basacağım'); await bekle(TAMAM_BEKLE_MS); }
+            }
             const m = bootboxKapat(t => {
                 if (/başarıyla oluşturulmuştur/i.test(t)) { D.faz = 'indir'; D.tekNo = ((/Teklif No:\s*([\d\/]+)/i.exec(t) || [])[1]) || ''; kaydet(); }
             });
