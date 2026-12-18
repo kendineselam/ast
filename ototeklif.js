@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         Astra Oto Teklif (numara listesiyle)
-// @version      5.2
+// @version      5.3
 // @description  Poliçe numaralarını yapıştırırsın; her biri için yenileme, İLERİ, Seç, SBM OTO, İLERİ x3, Sanal POS ve TEKLİF KAYIT adımlarını sırayla yapar. Poliçeyi kesmez, ödeme onaylamaz.
 // @match        https://astra.anadolusigorta.com.tr/*
 // @run-at       document_idle
@@ -91,9 +91,25 @@
         }
         await jqBosta(300, 10000);
     }
+    // "İşleminiz yapılıyor..." (#divprogress) görünürken hiçbir şeye basma / sonrakine geçme
+    async function progBitsin() {
+        const gor = () => { const p = document.getElementById('divprogress'); return !!(p && gorunur(p)); };
+        const t0 = Date.now();
+        while (gor()) {
+            pencereIzle();
+            if (!D.calis) throw new Error('durduruldu');
+            if (Date.now() - t0 > ADIM_MAX) throw new Error('"İşleminiz yapılıyor" kapanmadı');
+            await bekle(150);
+        }
+    }
     async function tikla(sel, ms, ok) {
+        await progBitsin();   // önceki işlem bitmeden basma
         const e = await bul(sel, ms || 20000, x => gorunur(x) && !x.disabled && (!ok || ok(x)));
-        e.click(); return e;
+        await progBitsin();
+        e.click();
+        await bekle(350);     // yazının çıkması için kısa süre, sonra bitmesini bekle
+        await progBitsin();
+        return e;
     }
     function degerYaz(e, v) {
         const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
