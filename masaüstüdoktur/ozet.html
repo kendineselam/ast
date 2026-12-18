@@ -36,6 +36,7 @@ body.surukle::after{content:"Dosyayı buraya bırak";position:fixed;inset:0;back
 const { ipcRenderer, clipboard } = require('electron');
 const $ = id => document.getElementById(id);
 let tum = '';
+const ILK_GOVDE = document.getElementById('govde').innerHTML;
 function durum(t, r) { $('durum').textContent = t || ''; $('durum').style.color = r || '#aebac1'; }
 ipcRenderer.on('durum', (e, d) => durum(d.t, d.r));
 function bant(t, uy) { const b = $('bant'); b.textContent = t || ''; b.className = uy ? 'uy' : ''; b.style.display = t ? 'block' : 'none'; }
@@ -83,6 +84,8 @@ $('evet').onclick = () => {
 };
 $('hayir').onclick = () => { $('soru').style.display = 'none'; ipcRenderer.send('kapat'); };
 $('tc').addEventListener('input', () => { $('tc').value = $('tc').value.replace(/\D/g, '').slice(0, 11); $('soruuy').textContent = ''; });
+// kısayolla / simgeden yeniden açılınca eski okumalar silinir, boş pencere gelir
+ipcRenderer.on('sifirla', () => { $('govde').innerHTML = ILK_GOVDE; bant(''); durum('', ''); $('soru').style.display = 'none'; $('tc').value = ''; $('uz').value = ''; });
 ipcRenderer.on('plan', (e, d) => {
   if (d === 'tamam') bant('✅ Astra aldı, ilerletiyor. Astra\'ya geçebilirsin.');
   else bant('Astra açık görünmüyor. Astra\'yı aç (3 dk içinde): açılınca kendisi ilerler.', true);

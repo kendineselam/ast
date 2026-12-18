@@ -80,7 +80,7 @@ function uiAc() {
   if (ui && !ui.isDestroyed()) return ui;
   const wa = screen.getPrimaryDisplay().workArea;
   ui = new BrowserWindow({
-    width: 460, height: 620, x: wa.x + wa.width - 480, y: wa.y + wa.height - 640, show: false, title: 'ÖzetleDoktor', autoHideMenuBar: true,
+    width: 380, height: 540, x: wa.x + wa.width - 400, y: wa.y + 20, show: false, title: 'ÖzetleDoktor', autoHideMenuBar: true,
     alwaysOnTop: true, skipTaskbar: false, icon: path.join(__dirname, 'icon.png'),
     webPreferences: { nodeIntegration: true, contextIsolation: false }
   });
@@ -191,9 +191,10 @@ ipcMain.on('plan', (e, p) => {
 ipcMain.on('kapat', () => { if (ui && !ui.isDestroyed()) ui.hide(); });
 function pencereAc() {   // en ustte, sagda sabit: Outlook tam ekran olsa bile uzerinde kalir
   const w = uiAc();
+  if (!calisiyor && !kuyruk.length) uiGonder('sifirla');   // okuma sirasinda degilse eski sonuclar silinsin
   try { if (w.isMinimized()) w.restore(); } catch (e) { /* gec */ }
   try { w.setAlwaysOnTop(true, 'screen-saver'); } catch (e) { /* gec */ }
-  try { const wa = screen.getPrimaryDisplay().workArea; w.setBounds({ x: wa.x + wa.width - 480, y: wa.y + 20, width: 460, height: Math.min(700, wa.height - 40) }); } catch (e) { /* gec */ }
+  try { const wa = screen.getPrimaryDisplay().workArea; w.setBounds({ x: wa.x + wa.width - 400, y: wa.y + 20, width: 380, height: Math.min(540, wa.height - 40) }); } catch (e) { /* gec */ }
   w.show(); w.focus(); try { w.moveTop(); } catch (e) { /* gec */ }
 }
 
@@ -274,7 +275,8 @@ app.whenReady().then(() => {
       { label: 'Güncellemeyi denetle', click: () => kendiniGuncelle(true) },
       { label: 'Çıkış', click: () => { app.__cik = true; app.quit(); } }
     ]));
-    tray.on('click', () => { const w = uiAc(); w.show(); });
+    tray.on('click', () => pencereAc());
+    tray.on('double-click', () => pencereAc());
   } catch (e) { /* tepsi olmasa da calisir */ }
   dosyaEkle(process.argv);
 });
