@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         Astra Oto Teklif (numara listesiyle)
-// @version      5.1
+// @version      5.2
 // @description  Poliçe numaralarını yapıştırırsın; her biri için yenileme, İLERİ, Seç, SBM OTO, İLERİ x3, Sanal POS ve TEKLİF KAYIT adımlarını sırayla yapar. Poliçeyi kesmez, ödeme onaylamaz.
 // @match        https://astra.anadolusigorta.com.tr/*
 // @run-at       document_idle
@@ -182,7 +182,7 @@
                 await new Promise(() => {});
             }
             if (!fab) { adim('Teklif düğmesi henüz çıkmadı (Evrak listesinde Teklif yok), bekliyorum (' + deneme + '/25)'); continue; }
-            adim(deneme === 1 ? 'Teklif düğmesi çıktı, ' + (hizli ? '1' : '10') + ' sn bekleyip basacağım' : 'PDF henüz hazır değil, GÖRÜNTÜLE\'den sonra hemen tekrar basacağım (' + deneme + '/25)');
+            adim(deneme === 1 ? 'Teklif düğmesi çıktı, ' + (hizli ? '1' : '6') + ' sn bekleyip basacağım' : 'PDF henüz hazır değil, GÖRÜNTÜLE\'den sonra hemen tekrar basacağım (' + deneme + '/25)');
             // "PDF devam ediyor" dedikten sonra: önce GÖRÜNTÜLE'ye bas (elle aramadaki gibi sayfa verisini yeniler), sonra Teklif düğmesi
             if (deneme > 1 && D.gor < 4) {
                 const gb = document.querySelector('button[onclick*="CreatePolicyView.Actions.PolicyView"]') ||
@@ -203,7 +203,7 @@
             const tk = Date.now();
             while (deneme > 1 && !kartVar() && Date.now() - tk < 60000) { if (!D.calis) throw new Error('durduruldu'); await bekle(300); }
             if (deneme > 1) adim(kartVar() ? 'Evrak listesinde TEKLİF kartı var' : 'TEKLİF kartı 60 sn içinde gelmedi, yine de basıyorum');
-            await bekle(deneme === 1 ? (hizli ? 1000 : 10000) : 800);
+            await bekle(deneme === 1 ? (hizli ? 1000 : 6000) : 800);
             await yuklemeBitsin(60000);   // "Lütfen bekleyin" varken basma
             (document.getElementById('astra-fab') || fab).click();
             adim('📄 Teklif düğmesine bastım, teklif hazırlanıyor');
@@ -242,9 +242,8 @@
             if (!D.calis) throw new Error('durduruldu');
             await bekle(250);
         }
-        const kalan = 5500 - (Date.now() - tDl);   // pencere açıldıktan en az 5,5 sn sonra İNDİR
-        adim('İNDİR\'e basmadan önce bekleniyor');
-        await bekle(Math.max(1000, kalan));
+        adim('PDF geldi, İNDİR\'e basmadan önce 4 sn bekleniyor');
+        await bekle(4000);   // PDF görününce 4 sn sonra İNDİR
         // İNDİR "isim sor" modundaysa pencere açmasın: kayıt penceresini kapat, soru gelirse hazır adı kabul et
         if (kh && !kIzin) await klasorIzin(false);
         if (kh && kIzin) window.__otoKlasor = kh;   // yalnız bu indirme için
