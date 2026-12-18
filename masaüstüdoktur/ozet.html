@@ -18,11 +18,20 @@ body{display:flex;flex-direction:column}html,body{margin:0;height:100%;backgroun
 .hata{padding:12px 14px;font-size:12px;color:#ff8a80;white-space:pre-line;line-height:1.5}
 .bos{padding:26px 16px;color:#8696a0;line-height:1.6}
 button{margin:8px 14px;padding:7px 12px;background:#6c5ce7;color:#fff;border:0;border-radius:8px;font-weight:700;cursor:pointer}
+body.surukle::after{content:"Dosyayı buraya bırak";position:fixed;inset:0;background:rgba(15,118,110,.88);color:#fff;font:800 22px "Segoe UI",Arial,sans-serif;display:flex;align-items:center;justify-content:center;z-index:9;border:4px dashed #5eead4}
+#ust button{margin:0 0 0 auto;padding:4px 10px;font-size:12px}
+#soru{display:none;flex-shrink:0;padding:10px 14px 12px;background:#0f172a;border-top:2px solid #2dd4bf}
+#soru .sb{font-weight:800;margin-bottom:6px}
+#soru input{width:100%;box-sizing:border-box;margin-bottom:6px;padding:8px 10px;border-radius:8px;border:1px solid #334155;background:#1e293b;color:#fff;font:600 14px "Segoe UI",Arial,sans-serif}
+#soru .tur{padding:7px;border-radius:8px;background:#1d4ed8;color:#fff;text-align:center;font-weight:800;margin-bottom:6px;outline:2px solid #cbd5e1}
+#soruuy{color:#fca5a5;font-size:12px;min-height:14px}
+#soru .sr{display:flex;gap:8px}#soru .sr button{flex:1;margin:4px 0 0;padding:9px}#evet{background:#16a34a}#hayir{background:#475569}
 </style></head><body>
-<div id="ust">🩺 Özetle <small>PDF / resme sağ tık &gt; Özetle</small></div>
+<div id="ust">🩺 Özetle <small>dosyayı buraya sürükle · Ctrl+Shift+7</small><button id="sec">📎 Dosya seç</button><input type="file" id="dosya" multiple accept=".pdf,image/*" hidden></div>
 <div id="bant"></div>
 <div id="durum"></div>
-<div id="govde"><div class="bos">Bir PDF ya da resim dosyasına <b>sağ tık &gt; Özetle</b> yap.<br>Özet Astra'daki "yapıştır" kutusuna kendisi düşer.</div></div>
+<div id="govde"><div class="bos">PDF ya da resmi <b>buraya sürükle</b> (Outlook ekini de), ya da dosyaya <b>sağ tık &gt; Özetle</b> yap.<br>Özet Astra'daki "yapıştır" kutusuna kendisi düşer.</div></div>
+<div id="soru"><div class="sb">Astra'da otomatik ilerletilsin mi?</div><input id="tc" maxlength="11" inputmode="numeric" placeholder="TC / Yabancı Kimlik No"><div class="tur">TIBBİ</div><input id="uz" placeholder="Uzmanlık alanı (örn: iç hastalıkları) boşsa dokunmaz"><div id="soruuy"></div><div class="sr"><button id="evet">Evet, ilerlet</button><button id="hayir">Hayır</button></div></div>
 <script>
 const { ipcRenderer, clipboard } = require('electron');
 const $ = id => document.getElementById(id);
@@ -30,7 +39,7 @@ let tum = '';
 function durum(t, r) { $('durum').textContent = t || ''; $('durum').style.color = r || '#aebac1'; }
 ipcRenderer.on('durum', (e, d) => durum(d.t, d.r));
 function bant(t, uy) { const b = $('bant'); b.textContent = t || ''; b.className = uy ? 'uy' : ''; b.style.display = t ? 'block' : 'none'; }
-ipcRenderer.on('durum', () => bant(''));
+ipcRenderer.on('durum', () => { bant(''); $('soru').style.display = 'none'; });
 ipcRenderer.on('teslim', (e, tamam) => { if (!tamam) bant('Astra açık görünmüyor. Özet panoya kopyalandı: Astra\'yı aç, "yapıştır" kutusuna yapıştır, DOLDUR\'a bas.', true); });
 ipcRenderer.on('sonuc', (e, s) => {
   const g = $('govde'); g.textContent = '';
@@ -59,6 +68,37 @@ ipcRenderer.on('sonuc', (e, s) => {
     g.appendChild(k);
   });
   if ((s.errors || []).length) { const d = document.createElement('div'); d.className = 'hata'; d.textContent = 'Okunamayan dosyalar:\n' + s.errors.map(x => '• ' + x.name + ': ' + x.msg).join('\n'); g.appendChild(d); }
-  if (s.kopyalandi) { bant('✅ Bilgileri okudum! Astra\'yı aç, sağdaki panelden işlemlere devam et.'); durum('Özet panoya da kopyalandı.', '#4cd98a'); } else durum('', '');
+  if (s.kopyalandi) {
+    bant('✅ Bilgileri okudum! Aşağıya TC ve uzmanlık alanını yaz, Evet de; Astra\'da kendisi ilerlesin.'); durum('Özet panoya da kopyalandı.', '#4cd98a');
+    let tc = ''; ps.some(p => p.lines.some(i => { if (!i.head && /Kimlik No/i.test(i.l) && /^\d{11}$/.test(String(i.v).trim())) { tc = String(i.v).trim(); return true; } return false; }));
+    $('tc').value = tc; $('uz').value = ''; $('soruuy').textContent = ''; $('evet').disabled = $('hayir').disabled = false; $('soru').style.display = 'block'; setTimeout(() => $('tc').focus(), 50);
+  } else durum('', '');
 });
+$('evet').onclick = () => {
+  const tc = $('tc').value.replace(/\D/g, '');
+  if (tc.length !== 11) { $('soruuy').textContent = 'TC 11 haneli olmalı'; $('tc').focus(); return; }
+  ipcRenderer.send('plan', { tc: tc, uz: $('uz').value.trim() });
+  $('evet').disabled = $('hayir').disabled = true; $('soru').style.display = 'none';
+  bant('⏳ Astra\'ya gönderiliyor…');
+};
+$('hayir').onclick = () => { $('soru').style.display = 'none'; ipcRenderer.send('kapat'); };
+$('tc').addEventListener('input', () => { $('tc').value = $('tc').value.replace(/\D/g, '').slice(0, 11); $('soruuy').textContent = ''; });
+ipcRenderer.on('plan', (e, d) => {
+  if (d === 'tamam') bant('✅ Astra aldı, ilerletiyor. Astra\'ya geçebilirsin.');
+  else bant('Astra açık görünmüyor. Astra\'yı aç (3 dk içinde): açılınca kendisi ilerler.', true);
+});
+// dosya: sürükle-bırak, "Dosya seç", yapıştır (Outlook eki dahil)
+function dosyalariYolla(files) {
+  files = Array.from(files || []).filter(f => /\.(pdf|png|jpe?g|webp|bmp)$/i.test(f.name || '') || /^(application\/pdf|image\/)/.test(f.type || ''));
+  if (!files.length) { durum('Bu bir PDF ya da resim değil.', '#f2c94c'); return; }
+  durum('Dosyalar alınıyor…');
+  const yol = [], bl = [];
+  Promise.all(files.map(f => f.path ? (yol.push(f.path), null) : new Promise(r => { const fr = new FileReader(); fr.onload = () => { bl.push({ name: f.name || 'ek', type: f.type || '', b64: String(fr.result).split(',')[1] || '' }); r(); }; fr.onerror = () => r(); fr.readAsDataURL(f); }))).then(() => ipcRenderer.send('dosyalar', { yol: yol, bl: bl }));
+}
+['dragenter', 'dragover'].forEach(t => document.addEventListener(t, e => { e.preventDefault(); document.body.classList.add('surukle'); }));
+document.addEventListener('dragleave', e => { if (!e.relatedTarget) document.body.classList.remove('surukle'); });
+document.addEventListener('drop', e => { e.preventDefault(); document.body.classList.remove('surukle'); dosyalariYolla(e.dataTransfer && e.dataTransfer.files); });
+document.addEventListener('paste', e => { const f = e.clipboardData && e.clipboardData.files; if (f && f.length) { e.preventDefault(); dosyalariYolla(f); } });
+$('sec').onclick = () => $('dosya').click();
+$('dosya').onchange = () => { dosyalariYolla($('dosya').files); $('dosya').value = ''; };
 </script></body></html>

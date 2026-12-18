@@ -1,7 +1,7 @@
 // Ozetle: dosyaya sag tik > "Ozetle". Doktor Bilgi Bankasi / mezun belgesi (PDF veya resim) okunur,
 // ozet Astra'daki "yapistir" kutusuna (eklenti koprusu uzerinden) ve bu kucuk pencereye gelir.
-const { app, BrowserWindow, Tray, Menu, nativeImage, clipboard, screen } = require('electron');
-const http = require('http'), https = require('https'), fs = require('fs'), path = require('path'), cp = require('child_process'), vm = require('vm');
+const { app, BrowserWindow, Tray, Menu, nativeImage, clipboard, screen, ipcMain, globalShortcut } = require('electron');
+const http = require('http'), https = require('https'), fs = require('fs'), path = require('path'), cp = require('child_process'), vm = require('vm'), os = require('os');
 
 const PORT = 47831;
 const EXT = /\.(pdf|png|jpe?g|webp|bmp)$/i;
@@ -14,6 +14,7 @@ let ui = null, engine = null, tray = null, son = null, kuyruk = [], zaman = null
 if (!app.requestSingleInstanceLock()) { app.quit(); return; }
 app.on('second-instance', (e, argv) => dosyaEkle(argv));
 app.on('window-all-closed', () => { /* tepside kalsin */ });
+app.on('will-quit', () => { try { globalShortcut.unregisterAll(); } catch (e) { /* gec */ } });
 
 // ---------- dok.js (okuma motoru): once GitHub'daki guncel kopya, olmazsa paketteki ----------
 function motorYolu() { return path.join(app.getPath('userData'), 'dokengine.cache.js'); }
@@ -54,10 +55,19 @@ function sunucu() {
       if (u.pathname === '/dokengine.js') { res.writeHead(200, { 'Content-Type': 'text/javascript; charset=utf-8' }); res.end(motorMetni()); return; }
       if (u.pathname === '/son') {
         res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+        const cevap = {};
         if (son && son.id !== u.searchParams.get('son')) {
           son.teslim = true;
-          res.end(JSON.stringify({ id: son.id, t: son.t, yas: Date.now() - son.ts }));
-        } else res.end('{}');
+          cevap.id = son.id; cevap.t = son.t; cevap.yas = Date.now() - son.ts;
+        }
+        // pencerede "Evet, ilerlet" denmisse: plan Astra'ya BIR KEZ verilir (ilk soran sekme alir)
+        if (son && son.plan && !son.plan.teslim && Date.now() - son.plan.ts < 180000) {
+          son.plan.teslim = true;
+          cevap.plan = { tc: son.plan.tc, tur: son.plan.tur, uz: son.plan.uz };
+          uiGonder('plan', 'tamam');
+          setTimeout(() => { if (ui && !ui.isDestroyed()) ui.hide(); }, 3000);
+        }
+        res.end(JSON.stringify(cevap));
         return;
       }
       res.writeHead(404); res.end();
@@ -143,15 +153,42 @@ async function oku(files) {
     son = { id: Date.now().toString(36), t: t, ts: Date.now(), teslim: false };
     try { clipboard.writeText(t); } catch (e) { /* gec */ }
     const id = son.id;
-    setTimeout(() => {   // 3 sn sonra: Astra aldıysa 1 sn daha göster, almadıysa sarı uyarıyı 3 sn göster; sonra panel kendini kapatır
+    setTimeout(() => {   // 3 sn sonra Astra ozeti almadiysa sari uyari; pencere kendiliginden kapanmaz (soru panelinden Evet/Hayir bekler)
       if (!son || son.id !== id) return;
-      let bekle = 1000;
-      if (!son.teslim) { uiGonder('teslim', false); bekle = 3500; }
-      setTimeout(() => { if (son && son.id === id && ui && !ui.isDestroyed()) ui.hide(); }, bekle);
+      if (!son.teslim) uiGonder('teslim', false);
     }, 3000);
   }
   uiGonder('sonuc', { persons: persons, errors: sonuc.errors || [], kopyalandi: !!t });
 }
+
+// ---------- pencereden gelenler: surukle-birak dosya, soru paneli (Evet/Hayir) ----------
+const TMP_EK = path.join(os.tmpdir(), 'ozetle-ekler');
+function eskiEkleriTemizle() { try { fs.readdirSync(TMP_EK).forEach(f => { const y = path.join(TMP_EK, f); if (Date.now() - fs.statSync(y).mtimeMs > 86400000) fs.unlinkSync(y); }); } catch (e) { /* yok */ } }
+ipcMain.on('dosyalar', (e, d) => {
+  const liste = [];
+  ((d && d.yol) || []).forEach(p => { if (EXT.test(p)) liste.push(p); });
+  ((d && d.bl) || []).forEach((b, i) => {   // Outlook eki gibi gercek yolu olmayan dosyalar gecici klasore yazilir
+    try {
+      fs.mkdirSync(TMP_EK, { recursive: true });
+      let ad = String(b.name || 'ek').replace(/[\\/:*?"<>|]+/g, ' ').trim() || 'ek';
+      if (!EXT.test(ad)) ad += /pdf/i.test(b.type || '') ? '.pdf' : /png/i.test(b.type || '') ? '.png' : /webp/i.test(b.type || '') ? '.webp' : '.jpg';
+      const f = path.join(TMP_EK, Date.now() + '_' + i + '_' + ad);
+      fs.writeFileSync(f, Buffer.from(b.b64 || '', 'base64')); liste.push(f);
+    } catch (x) { /* gec */ }
+  });
+  if (liste.length) dosyaEkle(['x'].concat(liste));
+  else { goster(); uiGonder('durum', { t: 'Dosya alınamadı. Kaydedip yeniden dene.', r: '#f2c94c' }); }
+});
+ipcMain.on('plan', (e, p) => {
+  if (!son) return;
+  const tc = String((p && p.tc) || '').replace(/\D/g, '').slice(0, 11);
+  if (tc.length !== 11) return;
+  son.plan = { tc: tc, tur: '439', uz: String((p && p.uz) || '').slice(0, 80), ts: Date.now(), teslim: false };
+  const id = son.plan.ts;
+  setTimeout(() => { if (son && son.plan && son.plan.ts === id && !son.plan.teslim) uiGonder('plan', 'bekle'); }, 4000);
+});
+ipcMain.on('kapat', () => { if (ui && !ui.isDestroyed()) ui.hide(); });
+function pencereAc() { const w = uiAc(); w.show(); w.focus(); }
 
 // ---------- sag tik adi (Turkce harf icin) ----------
 function menuAdi() {
@@ -218,13 +255,15 @@ async function kendiniGuncelle(elle) {
 app.whenReady().then(() => {
   app.setName('OzetleDoktor'); app.setAppUserModelId('OzetleDoktor');
   sunucu(); motorGuncelle(); menuAdi(); uiAc();
+  eskiEkleriTemizle();
+  try { globalShortcut.register('CommandOrControl+Shift+7', pencereAc); } catch (e) { /* baska program kullaniyorsa sessizce gec */ }
   setTimeout(() => { try { fs.unlinkSync(ISARET); } catch (e) { /* yok */ } }, 25000);   // 25 sn sorunsuz acik kaldiysa yeni dosyalar saglam
   setTimeout(() => kendiniGuncelle(false), 4000);
   try {
     tray = new Tray(nativeImage.createFromPath(path.join(__dirname, 'icon.png')).resize({ width: 16, height: 16 }));
     tray.setToolTip('ÖzetleDoktor');
     tray.setContextMenu(Menu.buildFromTemplate([
-      { label: 'Göster', click: () => { const w = uiAc(); w.show(); } },
+      { label: 'Aç (Ctrl+Shift+7)', click: () => pencereAc() },
       { label: 'Güncellemeyi denetle', click: () => kendiniGuncelle(true) },
       { label: 'Çıkış', click: () => { app.__cik = true; app.quit(); } }
     ]));
