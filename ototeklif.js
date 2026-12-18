@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         Astra Oto Teklif (numara listesiyle)
-// @version      6.1
+// @version      6.2
 // @description  Poliçe numaralarını yapıştırırsın; her biri için yenileme, İLERİ, Seç, SBM OTO, İLERİ x3, Sanal POS ve TEKLİF KAYIT adımlarını sırayla yapar. Poliçeyi kesmez, ödeme onaylamaz.
 // @match        https://astra.anadolusigorta.com.tr/*
 // @run-at       document_idle
@@ -162,8 +162,9 @@
     }
 
     // Dosya adı: "AD SOYAD TIBBİ TEKLİF.pdf" (müşteri adı yoksa anatema kendi adını verir)
-    function dosyaAdi(ad, urun) {
-        if (!ad || /^\d+$/.test(ad)) return '';
+    function dosyaAdi(ad, urun, no) {
+        if (!ad || /\*/.test(ad)) ad = no || '';   // isim yok ya da yıldızlı (gizli) ise poliçe numarası
+        if (!ad) return '';
         return [ad, urun, 'TEKLİF'].filter(Boolean).join(' ').toLocaleUpperCase('tr').replace(/[\\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim() + '.pdf';
     }
 
@@ -289,7 +290,8 @@
         if (kh && kIzin) window.__otoKlasor = kh;   // yalnız bu indirme için
         adim(window.__otoKlasor ? 'İndirme klasörü: ' + kh.name : 'Klasör seçili değil/izin yok, normal indirme ayarı kullanılacak');
         const eskiPrompt = window.prompt, sakli = Object.prototype.hasOwnProperty.call(window, 'showSaveFilePicker') ? window.showSaveFilePicker : null;
-        window.__otoAd = dosyaAdi(D.faz_ad, D.faz_urun) || null;
+        if (!D.faz_urun) { const uk = ((document.getElementById('lbl_URUN_AD') || {}).textContent || '').trim().slice(0, 3); D.faz_urun = uk === '439' ? 'TIBBİ' : uk === '429' ? 'HEKİM' : ''; }   // Seç çıkmadıysa ürün sayfadan
+        window.__otoAd = dosyaAdi(D.faz_ad, D.faz_urun, D.faz_no) || null;
         if (window.__otoAd) adim('Dosya adı: ' + window.__otoAd);
         window.prompt = (m, d) => d;
         try { Object.defineProperty(window, 'showSaveFilePicker', { value: undefined, configurable: true, writable: true }); } catch (e) { /* geç */ }
@@ -397,16 +399,21 @@
         };
         // Seç penceresi mutlaka gelmeli; gelmeden hiçbir sonraki adıma geçilmez
         // (SBM OTO düğmesi sayfada baştan görünür olabilir, ona bakılmaz)
-        let sec = null;
+        let sec = null, atla = false, atla0 = 0;
         const tm = Date.now();
         while (Date.now() - tm < 40000) {
             pencereIzle();
             sec = secBul();
             if (sec) break;
+            // Seç penceresi hiç çıkmadan sayfa bir sonraki ekrana geçtiyse (ilk ekranın İLERİ'si artık görünmüyor) Seç'siz devam et
+            const mb = document.getElementById('mainInfoPolicySubmitBtn');
+            if ((!mb || !gorunur(mb)) && !document.querySelector('#modal.remodal-is-opened')) { if (!atla0) atla0 = Date.now(); else if (Date.now() - atla0 > 3000) { atla = true; break; } } else atla0 = 0;
             if (!D.calis) throw new Error('durduruldu');
             await bekle(250);
         }
-        if (!sec) throw new Error('Seç penceresi gelmedi');
+        if (!sec && !atla) throw new Error('Seç penceresi gelmedi');
+        if (atla) { adim('Seç penceresi çıkmadı, sayfa direkt ilerledi → Seç\'siz devam ediyorum'); D.faz_urun = ''; }
+        else {
         adim('Seç penceresi geldi, Seç\'e basıyorum');
         try { const kod = temiz(sec.closest('tr').querySelectorAll('td')[2].textContent); D.faz_urun = kod === '439' ? 'TIBBİ' : kod === '429' ? 'HEKİM' : ''; } catch (e) { D.faz_urun = ''; }
         await bekle(500);                       // pencere tam otursun
@@ -438,6 +445,7 @@
         }
         await bekle(500);
         adim('Seç\'e basıldı, pencere kapandı');
+        }
         // 5) SBM OTO
         await tikla('#astra-sbm-oto', 30000);
         adim('⚡ SBM OTO\'ya bastım, kutu doluyor');
