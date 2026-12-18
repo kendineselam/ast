@@ -81,10 +81,11 @@ function uiAc() {
   const wa = screen.getPrimaryDisplay().workArea;
   ui = new BrowserWindow({
     width: 460, height: 620, x: wa.x + wa.width - 480, y: wa.y + wa.height - 640, show: false, title: 'ÖzetleDoktor', autoHideMenuBar: true,
-    alwaysOnTop: true, icon: path.join(__dirname, 'icon.png'),
+    alwaysOnTop: true, skipTaskbar: false, icon: path.join(__dirname, 'icon.png'),
     webPreferences: { nodeIntegration: true, contextIsolation: false }
   });
   ui.setMenu(null);
+  try { ui.setAlwaysOnTop(true, 'screen-saver'); } catch (e) { /* gec */ }
   ui.loadFile(path.join(__dirname, 'ozet.html'));
   ui.on('close', e => { if (!app.__cik) { e.preventDefault(); ui.hide(); } });
   return ui;
@@ -188,7 +189,13 @@ ipcMain.on('plan', (e, p) => {
   setTimeout(() => { if (son && son.plan && son.plan.ts === id && !son.plan.teslim) uiGonder('plan', 'bekle'); }, 4000);
 });
 ipcMain.on('kapat', () => { if (ui && !ui.isDestroyed()) ui.hide(); });
-function pencereAc() { const w = uiAc(); w.show(); w.focus(); }
+function pencereAc() {   // en ustte, sagda sabit: Outlook tam ekran olsa bile uzerinde kalir
+  const w = uiAc();
+  try { if (w.isMinimized()) w.restore(); } catch (e) { /* gec */ }
+  try { w.setAlwaysOnTop(true, 'screen-saver'); } catch (e) { /* gec */ }
+  try { const wa = screen.getPrimaryDisplay().workArea; w.setBounds({ x: wa.x + wa.width - 480, y: wa.y + 20, width: 460, height: Math.min(700, wa.height - 40) }); } catch (e) { /* gec */ }
+  w.show(); w.focus(); try { w.moveTop(); } catch (e) { /* gec */ }
+}
 
 // ---------- sag tik adi (Turkce harf icin) ----------
 function menuAdi() {
