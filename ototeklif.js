@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         Astra Oto Teklif (numara listesiyle)
-// @version      5.4
+// @version      6.1
 // @description  Poliçe numaralarını yapıştırırsın; her biri için yenileme, İLERİ, Seç, SBM OTO, İLERİ x3, Sanal POS ve TEKLİF KAYIT adımlarını sırayla yapar. Poliçeyi kesmez, ödeme onaylamaz.
 // @match        https://astra.anadolusigorta.com.tr/*
 // @run-at       document_idle
@@ -25,8 +25,27 @@
     const gorunur = e => !!(e && (e.offsetWidth || e.offsetHeight || e.getClientRects().length));
 
     // ---------- kayıt (sekme kapansa da kalsın) ----------
+    const BEAT_KEY = 'otoTeklifBeat';
+    const YEDEK_ESIK = (+localStorage.getItem('otoYedekEsik')) || 75000;   // çalışan sekme bu kadar süre sessiz kalırsa yedek sekme devralır
+    const TAB = (() => { try { let t = sessionStorage.getItem('otoTabId'); if (!t) { t = Math.random().toString(36).slice(2, 10); sessionStorage.setItem('otoTabId', t); } return t; } catch (e) { return 'x' + Math.random().toString(36).slice(2, 8); } })();
+    let devredildi = false;   // bu sekmenin işini başka sekme devraldıysa true
     function oku() { try { return JSON.parse(localStorage.getItem(KEY)) || null; } catch (e) { return null; } }
-    function yaz(d) { try { d.ts = Date.now(); localStorage.setItem(KEY, JSON.stringify(d)); } catch (e) { /* sessizce geç */ } return d; }
+    function beatOku() { try { return JSON.parse(localStorage.getItem(BEAT_KEY)) || null; } catch (e) { return null; } }
+    function beatYaz() { try { localStorage.setItem(BEAT_KEY, JSON.stringify({ tab: TAB, t: Date.now() })); } catch (e) { /* geç */ } }
+    function devret() {   // başka sekme devraldı: bu sekme hemen durur, kaydı ezmez
+        if (devredildi) return;
+        devredildi = true; D.calis = false;
+        D.sebep = 'Başka sekme devraldı, bu sekme durdu (artık yedek).';
+        try { sessionStorage.setItem('otoYedek', '1'); } catch (e) { /* geç */ }
+        setTimeout(() => { try { panelYenile(); } catch (e) { /* geç */ } }, 0);
+    }
+    function yaz(d, zorla) {
+        try {
+            if (!zorla && d.sahip && d.sahip === TAB) { const st = oku(); if (st && st.sahip && st.sahip !== TAB) { devret(); return d; } }
+            d.ts = Date.now(); localStorage.setItem(KEY, JSON.stringify(d));
+        } catch (e) { /* sessizce geç */ }
+        return d;
+    }
     let D = oku() || { liste: [], i: 0, sonuc: [], calis: false, deneme: 0 };
     const kaydet = () => yaz(D);
 
@@ -406,10 +425,14 @@
         }
         await islemBitsin();
         // pencere kapanana kadar bekle
-        const tk = Date.now();
+        const tk = Date.now(); let tekrar = false;
         while (secBul() || document.querySelector('#modal.remodal-is-opened')) {
             pencereIzle();
-            if (Date.now() - tk > 20000) throw new Error('Seç penceresi kapanmadı');
+            if (!tekrar && Date.now() - tk > 25000 && secBul()) {   // Astra yavaşsa 25 sn bekle, hâlâ açıksa Seç'e bir kez daha bas
+                tekrar = true; adim('Seç penceresi 25 sn kapanmadı, Seç\'e bir kez daha basıyorum');
+                try { secBul().click(); } catch (e) { /* geç */ }
+            }
+            if (Date.now() - tk > 60000) throw new Error('Seç penceresi kapanmadı (60 sn)');
             if (!D.calis) throw new Error('durduruldu');
             await bekle(250);
         }
@@ -604,6 +627,14 @@
             if (kh) { const kk = el('button', 'padding:4px 7px;border:0;border-radius:7px;background:#475569;color:#fff;font:700 11px "Segoe UI",Arial,sans-serif;cursor:pointer', 'Kaldır'); kk.type = 'button'; kk.onclick = klasorKaldir; kSat.appendChild(kk); }
         }
         P.appendChild(kSat);
+        if (!(D.calis && D.sahip === TAB && !devredildi)) {   // çalıştıran sekmede gerekmez
+            const yOn = (() => { try { return sessionStorage.getItem('otoYedek') === '1'; } catch (e) { return false; } })();
+            const yb = el('button', 'margin:0 0 6px;padding:4px 7px;border:0;border-radius:7px;width:100%;background:' + (yOn ? '#7c3aed' : '#475569') + ';color:#fff;font:700 11px "Segoe UI",Arial,sans-serif;cursor:pointer', yOn ? '👁 Yedek sekme: AÇIK (kapatmak için bas)' : '👁 Bu sekmeyi yedek yap');
+            yb.type = 'button'; yb.id = 'oto-teklif-yedek';
+            yb.onclick = () => { try { sessionStorage.setItem('otoYedek', yOn ? '0' : '1'); } catch (e) { /* geç */ } panelYenile(); };
+            P.appendChild(yb);
+            if (yOn) P.appendChild(el('div', 'color:#c4b5fd;font-size:10.5px;margin:-3px 0 6px', 'Çalışan sekme ' + Math.round(YEDEK_ESIK / 1000) + ' sn yanıt vermezse bu sekme devralır; takılan numarayı baştan yapıp sıradakilerle devam eder.'));
+        }
         if (kMesaj) P.appendChild(el('div', 'color:#fbbf24;font-size:12px;margin-bottom:6px', kMesaj));
         if (!calisiyor) {
             const ta = el('textarea', 'width:100%;box-sizing:border-box;height:52px;border-radius:7px;border:1px solid #334155;background:#1e293b;color:#fff;padding:4px 6px;font:600 12px Consolas,monospace');
@@ -616,7 +647,7 @@
                 if (kh) await klasorIzin(true);   // izin sorusu tıklama anında çıksın
                 const l = Array.from(new Set((ta.value.match(/\d{6,}/g) || [])));
                 if (!l.length) { ta.style.borderColor = '#ef4444'; return; }
-                gizli = false; D = { liste: l, i: 0, sonuc: [], calis: true, deneme: 0 }; kaydet(); panelYenile(); dongu();
+                gizli = false; devredildi = false; D = { liste: l, i: 0, sonuc: [], calis: true, deneme: 0, sahip: TAB }; kaydet(); beatYaz(); panelYenile(); dongu();
             };
             sat.appendChild(b);
             if (D.sonuc.length) {
@@ -663,13 +694,54 @@
         P.appendChild(el('div', 'margin-top:5px;color:#64748b;font-size:10px', 'Poliçe kesmez, ödeme onaylamaz.'));
     }
 
+    // ---------- yedek sekme (takılan sekmenin yerine geçer) ----------
+    function yedekKontrol() {
+        try {
+            if (sessionStorage.getItem('otoYedek') !== '1') return;
+            if (D.calis && D.sahip === TAB && !devredildi) return;   // zaten çalıştıran sekme
+            if (kosuyor) return;
+            const st = oku(); if (!st) return;
+            const b = beatOku();
+            if (st.calis && st.sahip && st.sahip !== TAB && b && Date.now() - b.t > YEDEK_ESIK) {
+                const sn = Math.round((Date.now() - b.t) / 1000), no = st.liste[st.i];
+                st.sahip = TAB; st.faz = null; st.deneme = 0; st.tekNo = '';
+                (st.gunluk = st.gunluk || []).push('⚠ Diğer sekme ' + sn + ' sn yanıt vermedi → bu sekme devraldı, ' + no + ' baştan yapılacak');
+                D = st; devredildi = false;
+                try { sessionStorage.setItem('otoYedek', '0'); } catch (e) { /* geç */ }
+                yaz(D, true); beatYaz(); acik = true; panelYenile();
+                location.href = location.origin + HOME_URL;
+                return;
+            }
+            if (JSON.stringify(st) !== JSON.stringify(D)) { D = st; acik = true; panelYenile(); }
+        } catch (e) { /* geç */ }
+    }
+
     // ---------- açılış ----------
     function basla() {
         if (!document.body) { setTimeout(basla, 200); return; }
         tabKur(); klasorYukle();
-        const taze = D.calis && Date.now() - (D.ts || 0) < 3 * 60 * 1000;
+        const b = beatOku();
+        const son = Math.max(D.ts || 0, (b && b.t) || 0);
+        const taze = D.calis && Date.now() - son < 3 * 60 * 1000;
         if (D.calis && !taze) { D.calis = false; D.sebep = 'Yarıda kalmıştı, durdu.'; kaydet(); }
-        if (D.calis) { acik = true; panelYenile(); dongu(); } else panelYenile();
+        // çalışma sırasında: kalp atışı (donan sekme atamaz), başka sekme devralırsa dur
+        setInterval(() => {
+            try {
+                if (D.calis && D.sahip === TAB && !devredildi) {
+                    beatYaz();
+                    const st = oku();
+                    if (st && st.sahip && st.sahip !== TAB) devret();
+                    else if (st && st.sahip === TAB && !st.calis) { D.calis = false; panelYenile(); }   // başka sekmeden Durdur'a basıldı
+                }
+            } catch (e) { /* geç */ }
+        }, 3000);
+        window.addEventListener('storage', e => {
+            if (e.key !== KEY || !(D.sahip === TAB) || devredildi) return;
+            try { const st = JSON.parse(e.newValue); if (st && st.sahip && st.sahip !== TAB) devret(); } catch (x) { /* geç */ }
+        });
+        setInterval(yedekKontrol, 5000);
+        if (D.calis && D.sahip && D.sahip !== TAB) { acik = true; panelYenile(); return; }   // başka sekme çalıştırıyor: bu sekme karışmaz
+        if (D.calis) { D.sahip = TAB; kaydet(); beatYaz(); acik = true; panelYenile(); dongu(); } else panelYenile();
     }
     basla();
 })();
