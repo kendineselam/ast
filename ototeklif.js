@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         Astra Oto Teklif (numara listesiyle)
-// @version      4.8
+// @version      5.0
 // @description  Poliçe numaralarını yapıştırırsın; her biri için yenileme, İLERİ, Seç, SBM OTO, İLERİ x3, Sanal POS ve TEKLİF KAYIT adımlarını sırayla yapar. Poliçeyi kesmez, ödeme onaylamaz.
 // @match        https://astra.anadolusigorta.com.tr/*
 // @run-at       document_idle
@@ -156,7 +156,7 @@
     }
 
     // Teklif oluştuktan sonra: sol alttaki "📄 Teklif" düğmesi → pencerede İNDİR (adı anatema.js kendi verir: müşteri adı + ürün + TEKLİF)
-    async function teklifIndir() {
+    async function teklifIndirBir(hizli) {
         if (typeof D.gor !== 'number') D.gor = 0;
         izle = false;   // bu aşamada çıkan pencereleri aşağıda kendimiz işliyoruz
         // Teklif tablosu (Teklif No ... İncele) gelmeden Teklif düğmesine basma
@@ -182,7 +182,7 @@
                 await new Promise(() => {});
             }
             if (!fab) { adim('Teklif düğmesi henüz çıkmadı (Evrak listesinde Teklif yok), bekliyorum (' + deneme + '/25)'); continue; }
-            adim(deneme === 1 ? 'Teklif düğmesi çıktı, 10 sn bekleyip basacağım' : 'PDF henüz hazır değil, 3 sn sonra tekrar basacağım (' + deneme + '/25)');
+            adim(deneme === 1 ? 'Teklif düğmesi çıktı, ' + (hizli ? '1' : '10') + ' sn bekleyip basacağım' : 'PDF henüz hazır değil, GÖRÜNTÜLE\'den sonra hemen tekrar basacağım (' + deneme + '/25)');
             // "PDF devam ediyor" dedikten sonra: önce GÖRÜNTÜLE'ye bas (elle aramadaki gibi sayfa verisini yeniler), sonra Teklif düğmesi
             if (deneme > 1 && D.gor < 4) {
                 const gb = document.querySelector('button[onclick*="CreatePolicyView.Actions.PolicyView"]') ||
@@ -203,7 +203,7 @@
             const tk = Date.now();
             while (deneme > 1 && !kartVar() && Date.now() - tk < 60000) { if (!D.calis) throw new Error('durduruldu'); await bekle(300); }
             if (deneme > 1) adim(kartVar() ? 'Evrak listesinde TEKLİF kartı var' : 'TEKLİF kartı 60 sn içinde gelmedi, yine de basıyorum');
-            await bekle(deneme === 1 ? 10000 : 3000);
+            await bekle(deneme === 1 ? (hizli ? 1000 : 10000) : 800);
             await yuklemeBitsin(60000);   // "Lütfen bekleyin" varken basma
             (document.getElementById('astra-fab') || fab).click();
             adim('📄 Teklif düğmesine bastım, teklif hazırlanıyor');
@@ -223,8 +223,10 @@
         }
         if (!acildi) throw new Error('Teklif PDF\'i hazır olmadı (25 denemede)');
         const dl = await bul('a[data-dl]', 60000, gorunur);
+        const tDl = Date.now();   // Teklif penceresi açıldı
         const t0 = Date.now();
-        while (/hazırlanıyor, lütfen bekle/i.test(document.body.innerText)) {
+        const ovMetin = () => { let o = dl; while (o.parentElement && o.parentElement !== document.body) o = o.parentElement; return o.innerText || ''; };   // yalnız Teklif penceresinin yazısı
+        while (/hazırlan[ıi]yor/i.test(ovMetin()) || yukleniyor()) {
             if (Date.now() - t0 > 60000) throw new Error('teklif PDF\'i hazırlanmadı');
             if (!D.calis) throw new Error('durduruldu');
             await bekle(300);
@@ -240,7 +242,9 @@
             if (!D.calis) throw new Error('durduruldu');
             await bekle(250);
         }
-        await bekle(1500);
+        const kalan = 5500 - (Date.now() - tDl);   // pencere açıldıktan en az 5,5 sn sonra İNDİR
+        adim('İNDİR\'e basmadan önce bekleniyor');
+        await bekle(Math.max(1000, kalan));
         // İNDİR "isim sor" modundaysa pencere açmasın: kayıt penceresini kapat, soru gelirse hazır adı kabul et
         if (kh && !kIzin) await klasorIzin(false);
         if (kh && kIzin) window.__otoKlasor = kh;   // yalnız bu indirme için
@@ -252,6 +256,7 @@
         try { Object.defineProperty(window, 'showSaveFilePicker', { value: undefined, configurable: true, writable: true }); } catch (e) { /* geç */ }
         let dosya = '';
         try {
+            await yuklemeBitsin(30000);   // "hazırlanıyor, lütfen bekleyin" varken basma
             dl.click();
             adim('İNDİR\'e bastım, indirme bekleniyor');
             const ti = Date.now();
@@ -272,6 +277,31 @@
         document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));   // pencereyi kapat
         await bekle(600);
         return dosya;
+    }
+
+    async function goruntuleBas() {
+        const gb = document.querySelector('button[onclick*="CreatePolicyView.Actions.PolicyView"]') ||
+            Array.from(document.querySelectorAll('button, a.btn, input[type=button]')).find(x => /görüntüle/i.test(temiz(x.textContent || x.value)));
+        adim('GÖRÜNTÜLE\'ye basıyorum');
+        try { if (gb) gb.click(); else (window.CreatePolicyView).Actions.PolicyView(); } catch (e) { adim('GÖRÜNTÜLE basılamadı: ' + (e && e.message)); }
+        await islemBitsin().catch(e => { if (/durduruldu/.test(e.message)) throw e; });
+        await bekle(1500);
+    }
+    // İndirme olmazsa: GÖRÜNTÜLE'ye bas, hemen Teklif düğmesine tekrar bas (en fazla 2 kez daha)
+    async function teklifIndir() {
+        let son;
+        for (let tur = 1; tur <= 3; tur++) {
+            try { return await teklifIndirBir(tur > 1); }
+            catch (e) {
+                son = e;
+                if (!D.calis || tur === 3 || !/indirme onayı görülmedi|hazırlanmadı/i.test(String(e && e.message))) throw e;
+                adim('İndirme olmadı → GÖRÜNTÜLE, sonra Teklif düğmesine tekrar (' + tur + '/2)');
+                document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+                await bekle(600);
+                await goruntuleBas();
+            }
+        }
+        throw son;
     }
 
     let okunan = { no: '', ad: '' };   // hata olsa bile okunan müşteri adı kaybolmasın
