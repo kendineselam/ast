@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         Astra Oto Teklif (numara listesiyle)
-// @version      4.6
+// @version      4.7
 // @description  Poliçe numaralarını yapıştırırsın; her biri için yenileme, İLERİ, Seç, SBM OTO, İLERİ x3, Sanal POS ve TEKLİF KAYIT adımlarını sırayla yapar. Poliçeyi kesmez, ödeme onaylamaz.
 // @match        https://astra.anadolusigorta.com.tr/*
 // @run-at       document_idle
@@ -16,7 +16,7 @@
     const VIEW_RE = /\/Production\/CreatePolicyView/i;           // teklif oluşunca Astra'nın açtığı sayfa
     const CREATE_URL = '/WebInsurance.Live/Production/Create';
     const MOLA_MS = 3000;
-    const TAMAM_BEKLE_MS = 6000;   // her numara bitince sıradakine geçmeden önce mola (Astra'yı yormamak için)
+    const TAMAM_BEKLE_MS = 2000;   // her numara bitince sıradakine geçmeden önce mola (Astra'yı yormamak için)
     const HOME_URL = '/WebInsurance.Live/home/index';   // her sonraki numarada önce buraya, sonra Create'e
     const KEY = 'otoTeklifDurum';
     const ADIM_MAX = 60000;      // bir adım en çok bu kadar beklenir
