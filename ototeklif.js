@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         Astra Oto Teklif (numara listesiyle)
-// @version      6.6
+// @version      6.9
 // @description  Poliçe numaralarını yapıştırırsın; her biri için yenileme, İLERİ, Seç, SBM OTO, İLERİ x3, Sanal POS ve TEKLİF KAYIT adımlarını sırayla yapar. Poliçeyi kesmez, ödeme onaylamaz.
 // @match        https://astra.anadolusigorta.com.tr/*
 // @run-at       document_idle
@@ -446,30 +446,25 @@
         else {
         adim('Seç penceresi geldi, Seç\'e basıyorum');
         try { const kod = temiz(sec.closest('tr').querySelectorAll('td')[2].textContent); D.faz_urun = kod === '439' ? 'TIBBİ' : kod === '429' ? 'HEKİM' : ''; } catch (e) { D.faz_urun = ''; }
-        await bekle(500);                       // pencere tam otursun
+        adim('Seç penceresi geldi, 3 sn sonra Seç\'e basacağım');
+        await bekle(3000);                      // pencere tam otursun
         // Seç'e bas; pencere kapanmazsa sırayla daha güçlü yöntemler dene
         const hedef = secBul() || sec;
         const kapandi = async ms => { const t = Date.now(); while (Date.now() - t < ms) { if (!secBul()) return true; await bekle(200); } return false; };
         hedef.scrollIntoView({ block: 'center' });
         hedef.click();
-        if (!(await kapandi(4000)) && secBul()) {
-            const b2 = secBul();
-            ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click'].forEach(t => b2.dispatchEvent(new MouseEvent(t, { bubbles: true, cancelable: true, view: window })));
-            if (!(await kapandi(4000)) && secBul()) {
-                const kod = secBul().getAttribute('onclick');
-                if (kod) { try { (new Function(kod)).call(secBul()); } catch (e) { /* aşağıda zaman aşımı olur */ } }
-            }
-        }
         await islemBitsin();
         // pencere kapanana kadar bekle
         const tk = Date.now(); let tekrar = false;
         while (secBul() || document.querySelector('#modal.remodal-is-opened')) {
             pencereIzle();
-            if (!tekrar && Date.now() - tk > 25000 && secBul()) {   // Astra yavaşsa 25 sn bekle, hâlâ açıksa Seç'e bir kez daha bas
-                tekrar = true; adim('Seç penceresi 25 sn kapanmadı, Seç\'e bir kez daha basıyorum');
-                try { secBul().click(); } catch (e) { /* geç */ }
+            if (!tekrar && Date.now() - tk > 30000 && secBul()) {   // 30 sn sonra hâlâ açıksa Seç'e tekrar bas
+                tekrar = true; adim('Seç penceresi 30 sn kapanmadı, Seç\'e tekrar basıyorum');
+                const b2 = secBul();
+                try { b2.click(); } catch (e) { /* geç */ }
+                ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click'].forEach(t => { try { b2.dispatchEvent(new MouseEvent(t, { bubbles: true, cancelable: true, view: window })); } catch (e) { /* geç */ } });
             }
-            if (Date.now() - tk > 60000) throw new Error('Seç penceresi kapanmadı (60 sn)');
+            if (Date.now() - tk > 70000) throw new Error('Seç penceresi kapanmadı (70 sn)');
             if (!D.calis) throw new Error('durduruldu');
             await bekle(250);
         }
@@ -650,6 +645,7 @@
             P = el('div', 'position:fixed;left:10px;bottom:125px;z-index:2147483646;width:285px;max-height:62vh;overflow:auto;background:#0f172a;color:#fff;border:2px solid #2dd4bf;border-radius:12px;padding:9px 11px;font:12px/1.4 "Segoe UI",Arial,sans-serif;box-shadow:0 8px 28px rgba(0,0,0,.5)');
             P.id = 'oto-teklif-panel'; document.body.appendChild(P);
         }
+        const eskiKay = P.scrollTop;
         P.textContent = '';
         const bas = el('div', 'display:flex;justify-content:space-between;align-items:center;margin-bottom:4px');
         bas.appendChild(el('div', 'font-weight:800;font-size:13px', '📋 Oto Teklif'));
@@ -682,7 +678,7 @@
             const b = el('button', 'flex:1;padding:6px 4px;border:0;border-radius:8px;background:#16a34a;color:#fff;font:700 12px "Segoe UI",Arial,sans-serif;cursor:pointer', 'Başlat');
             b.type = 'button'; b.id = 'oto-teklif-basla';
             b.onclick = async () => {
-                if (kh) await klasorIzin(true);   // izin sorusu tıklama anında çıksın
+                if (kh) await Promise.race([klasorIzin(true), new Promise(r => setTimeout(r, 8000))]);   // izin sorusu tıklama anında çıksın; 8 sn cevap gelmezse beklemeden başla
                 const l = Array.from(new Set((ta.value.match(/\d{6,}/g) || [])));
                 if (!l.length) { ta.style.borderColor = '#ef4444'; return; }
                 gizli = false; devredildi = false; D = { liste: l, i: 0, sonuc: [], calis: true, deneme: 0, sahip: TAB }; kaydet(); beatYaz(); panelYenile(); dongu();
@@ -723,13 +719,14 @@
         if (!calisiyor && D.sebep) P.appendChild(el('div', 'margin-top:8px;color:#fbbf24;font-weight:700', D.sebep));
         if (D.sonuc.length) {
             const t = el('div', 'margin-top:6px;border-top:1px solid #334155;padding-top:4px;max-height:90px;overflow:auto;font-size:11px');
-            D.sonuc.forEach(s => {
+            D.sonuc.slice().reverse().forEach(s => {   // en yeni sonuç en üstte
                 const ok = s.durum === 'TEKLİF OLDU', uy = s.durum === 'HATA';
                 t.appendChild(el('div', 'padding:2px 0;color:' + (ok ? '#86efac' : uy ? '#fcd34d' : '#fca5a5'), (ok ? '✔ ' : uy ? '⚠ ' : '✖ ') + s.no + ' · ' + s.ad + ' · ' + s.durum + ' – ' + (s.ac || '')));
             });
             P.appendChild(t);
         }
         P.appendChild(el('div', 'margin-top:5px;color:#64748b;font-size:10px', 'Poliçe kesmez, ödeme onaylamaz.'));
+        P.scrollTop = eskiKay;
     }
 
     // ---------- yedek sekme (takılan sekmenin yerine geçer) ----------
