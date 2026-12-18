@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         Astra Oto İlerlet (Özetle sonrası)
-// @version      1.5
+// @version      1.6
 // @description  Doktor özeti gelince panel sorar: TC + TIBBİ/HEKİM. "Evet" dersen Astra'da ürünü (275) seçer, TC'yi yazar, EKLE, İLERİ, TIBBİ/HEKİM ve DOLDUR'a basar. Poliçeyi kesmez, ödeme yapmaz. "Hayır" dersen hiçbir şeye dokunmaz.
 // @match        https://astra.anadolusigorta.com.tr/*
 // @match        https://web.whatsapp.com/*
@@ -291,7 +291,7 @@
         const g = oku();
         if (!g || !g.t || !g.ts) return;
         if (Date.now() - g.ts > 5 * 60000) return;
-        if (g.k === 'wa') return;   // WhatsApp'tan geldiyse soru orada sorulur
+        if (g.k === 'wa' || g.k === 'masa') return;   // WhatsApp'tan ya da masaüstü penceresinden geldiyse soru orada sorulur
         if (ss(K_GOR) === String(g.ts)) return;
         ss(K_GOR, String(g.ts));
         soruPaneli(g);

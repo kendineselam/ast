@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         Özetle köprüsü (Astra)
-// @version      1.1
+// @version      1.2
 // @description  Bilgisayardaki "Özetle" mini programının (dosyaya sağ tık > Özetle) çıkardığı doktor özetini Astra'daki "yapıştır" kutusuna taşır.
 // @match        https://astra.anadolusigorta.com.tr/*
 // @run-at       document-idle
@@ -37,9 +37,11 @@
                         const j = JSON.parse(r.responseText || '{}');
                         if (j && j.id && j.t) {
                             if (ilk && !son && j.yas > 120000) { son = j.id; }   // sayfa yeni açıldı, eski özet gelmesin
-                            else if (j.id !== son) { son = j.id; const k = { t: j.t, ts: Date.now() }; GM_setValue(OZET, JSON.stringify(k)); koy(k); }
+                            else if (j.id !== son) { son = j.id; const k = { t: j.t, ts: Date.now(), k: 'masa' }; GM_setValue(OZET, JSON.stringify(k)); koy(k); }   // k:'masa' = masaüstü penceresi soruyu kendisi soruyor
                             try { sessionStorage.setItem('ozet_son', son); } catch (e) { /* sessizce geç */ }
                         }
+                        // masaüstü penceresinde "Evet, ilerlet" denmişse plan buradan Astra'ya geçer (otoilerle.js ilerletir)
+                        if (j && j.plan && j.plan.tc) { try { KOK.setAttribute('data-astra-oto', JSON.stringify({ tc: j.plan.tc, tur: j.plan.tur, uz: j.plan.uz, ts: Date.now() })); } catch (e) { /* sessiz */ } }
                     } catch (e) { /* program kapalı / bozuk cevap: sessiz */ }
                     ilk = false;
                 },
