@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         Astra Oto Teklif (numara listesiyle)
-// @version      6.3
+// @version      6.6
 // @description  Poliçe numaralarını yapıştırırsın; her biri için yenileme, İLERİ, Seç, SBM OTO, İLERİ x3, Sanal POS ve TEKLİF KAYIT adımlarını sırayla yapar. Poliçeyi kesmez, ödeme onaylamaz.
 // @match        https://astra.anadolusigorta.com.tr/*
 // @run-at       document_idle
@@ -48,6 +48,19 @@
     }
     let D = oku() || { liste: [], i: 0, sonuc: [], calis: false, deneme: 0 };
     const kaydet = () => yaz(D);
+
+    // Astra'nın tarayıcı uyarı kutusu (alert) sayfayı dondurur ve tamam'a basılana kadar script'i de durdurur:
+    // çalışırken bunları kendimiz kapatıp günlüğe yazarız (elle kullanımda dokunmayız)
+    const asilAlert = window.alert ? window.alert.bind(window) : null;
+    let sonAlert = '';
+    window.alert = function (m) {
+        if (D.calis && D.sahip === TAB && !devredildi) {
+            sonAlert = String(m == null ? '' : m);
+            try { adim('Astra uyarı kutusu (alert) otomatik kapatıldı: ' + sonAlert.replace(/\s+/g, ' ').slice(0, 110)); } catch (e) { /* geç */ }
+            return;
+        }
+        return asilAlert ? asilAlert(m) : undefined;
+    };
 
     // ---------- teklif PDF'lerinin ineceği klasör (panelden seçilir, tarayıcıda hatırlanır) ----------
     let kh = null, kMesaj = '', kIzin = false;   // window.__otoKlasor yalnız Oto Teklif indirirken açılır: elle indirmeleri etkilemez
@@ -192,6 +205,17 @@
     }
 
     // Teklif oluştuktan sonra: sol alttaki "📄 Teklif" düğmesi → pencerede İNDİR (adı anatema.js kendi verir: müşteri adı + ürün + TEKLİF)
+    // Teklifler tablosunda (Poliçe No / Teklif No ... İncele) dolu satır var mı; en az 1 sn kararlı görünsün
+    async function tabloBekle(maxMs) {
+        const var_ = () => Array.from(document.querySelectorAll('#DataTableTeklifler tbody tr')).some(x => !x.classList.contains('dataTables_empty') && (/İncele/i.test(x.textContent) || /\d{8,}\/\d+/.test(x.textContent)));
+        const t0 = Date.now(); let ilk = 0;
+        while (Date.now() - t0 < maxMs) {
+            if (!D.calis) throw new Error('durduruldu');
+            if (var_()) { if (!ilk) ilk = Date.now(); else if (Date.now() - ilk > 1000) return true; } else ilk = 0;
+            await bekle(250);
+        }
+        return false;
+    }
     async function teklifIndirBir(hizli) {
         if (typeof D.gor !== 'number') D.gor = 0;
         izle = false;   // bu aşamada çıkan pencereleri aşağıda kendimiz işliyoruz
@@ -218,7 +242,7 @@
                 await new Promise(() => {});
             }
             if (!fab) { adim('Teklif düğmesi henüz çıkmadı (Evrak listesinde Teklif yok), bekliyorum (' + deneme + '/25)'); continue; }
-            adim(deneme === 1 ? (hizli ? 'Teklif düğmesine hemen basacağım' : 'Teklif düğmesi çıktı: 5 sn sonra GÖRÜNTÜLE, sonra Teklif düğmesi') : 'PDF henüz hazır değil, GÖRÜNTÜLE\'den sonra hemen tekrar basacağım (' + deneme + '/25)');
+            adim(deneme === 1 ? (hizli ? 'Teklif düğmesine hemen basacağım' : 'Teklif sayfası hazır: 8 sn → GÖRÜNTÜLE → 5 sn → Teklif düğmesi → 4 sn → İNDİR') : 'PDF henüz hazır değil, GÖRÜNTÜLE\'den sonra hemen tekrar basacağım (' + deneme + '/25)');
             // "PDF devam ediyor" dedikten sonra: önce GÖRÜNTÜLE'ye bas (elle aramadaki gibi sayfa verisini yeniler), sonra Teklif düğmesi
             if (deneme > 1 && D.gor < 4) {
                 const gb = document.querySelector('button[onclick*="CreatePolicyView.Actions.PolicyView"]') ||
@@ -240,16 +264,22 @@
             while (deneme > 1 && !kartVar() && Date.now() - tk < 60000) { if (!D.calis) throw new Error('durduruldu'); await bekle(300); }
             if (deneme > 1) adim(kartVar() ? 'Evrak listesinde TEKLİF kartı var' : 'TEKLİF kartı 60 sn içinde gelmedi, yine de basıyorum');
             if (deneme === 1 && !hizli) {   // teklif sayfası açılınca: 5 sn bekle, GÖRÜNTÜLE'ye bas, sonra Teklif düğmesine
-                await bekle(5000);
+                adim('GÖRÜNTÜLE\'ye basmadan önce 8 sn bekleniyor');
+                await bekle(8000);
                 await goruntuleBas();
-                await bekle(2000);
+                adim('GÖRÜNTÜLE sonrası Teklifler tablosu (Teklif No / İncele satırı) bekleniyor');
+                adim((await tabloBekle(60000)) ? 'Teklifler tablosu yenilendi' : 'Tablo 60 sn içinde gelmedi, yine de devam ediyorum');
+                adim('Teklif düğmesine basmadan önce 5 sn bekleniyor');
+                await bekle(5000);
                 await bul('#astra-fab', 20000, gorunur).catch(e => { if (/durduruldu/.test(e.message)) throw e; return null; });
             } else await bekle(deneme === 1 ? 1000 : 800);
             await yuklemeBitsin(60000);   // "Lütfen bekleyin" varken basma
+            sonAlert = '';
             (document.getElementById('astra-fab') || fab).click();
             adim('📄 Teklif düğmesine bastım, teklif hazırlanıyor');
             const t1 = Date.now();
             while (Date.now() - t1 < 60000) {
+                if (sonAlert) { const am = sonAlert; sonAlert = ''; adim('Astra alert uyarısı (' + am.replace(/\s+/g, ' ').slice(0, 60) + ') → tekrar deneyeceğim'); break; }
                 const m = bootboxKapat();
                 if (m) {
                     if (/oluşturma işlemi devam|tekrar kontrol|beklenmedik hata|Yardım Masası/i.test(m)) { adim('Astra: ' + (/beklenmedik|Yardım/i.test(m) ? '"beklenmedik hata" (çok erken basılmış)' : '"PDF oluşturma işlemi devam ediyor"') + ' → TAMAM, tekrar deneyeceğim'); break; }
