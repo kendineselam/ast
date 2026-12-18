@@ -1,0 +1,14 @@
+<!doctype html><html><head><meta charset="utf-8"><title>engine</title></head><body>
+<script>
+window.unsafeWindow = window; window.GM_info = {};
+window.GM_xmlhttpRequest = function (d) {
+  fetch(d.url).then(function (r) { return r.arrayBuffer().then(function (b) { if (d.onload) d.onload({ status: r.status, response: b, responseText: '' }); }); })
+    .catch(function () { if (d.onerror) d.onerror({}); });
+};
+['GM_setValue', 'GM_getValue', 'GM_deleteValue', 'GM_addValueChangeListener', 'GM_openInTab'].forEach(function (n) { window[n] = function () {}; });
+</script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js"></script>
+<script src="/dokengine.js"></script>
+</body></html>

@@ -1,0 +1,64 @@
+<!doctype html><html lang="tr"><head><meta charset="utf-8"><title>ÖzetleDoktor</title>
+<style>
+body{display:flex;flex-direction:column}html,body{margin:0;height:100%;background:#111b21;color:#e9edef;font:14px "Segoe UI",Arial,sans-serif}
+#ust{padding:10px 14px;background:#202c33;font-weight:700;display:flex;align-items:center;gap:8px}
+#ust small{font-weight:400;color:#8696a0}
+#bant{margin:10px 14px 0;padding:12px 14px;border-radius:10px;background:#16382a;color:#4cd98a;font-weight:700;font-size:14px;line-height:1.45;display:none}#bant.uy{background:#4a3b12;color:#f2c94c}
+#durum{padding:8px 14px;font-size:12px;color:#aebac1;min-height:16px}
+#govde{overflow:auto;flex:1;min-height:0}
+.kart{padding:10px 14px 12px;border-bottom:1px solid #2a3942}
+.baslik{display:flex;align-items:center;gap:8px;margin-bottom:6px}.baslik b{flex:1;font-size:15px}
+.rozet{font-size:11px;padding:2px 8px;border-radius:10px}.ok{background:#16382a;color:#4cd98a}.uy{background:#4a3b12;color:#f2c94c}
+.kaynak{font-size:11px;color:#8696a0;margin-bottom:6px}
+.ek{font-weight:700;font-size:12px;color:#53bdeb;margin-top:8px;padding-bottom:2px;border-bottom:1px solid #2a3942}
+.sat{display:grid;grid-template-columns:130px 1fr auto;gap:8px;align-items:center;padding:4px 6px;border-radius:6px;cursor:pointer}
+.sat:hover{background:#2a3942}.sat.w{background:#3a3216}
+.sat span{font-size:12px;color:#8696a0}.sat b{font-size:14px;word-break:break-word;color:#e9edef}
+.sat.hot span{color:#ff8a80;font-weight:800}.sat.hot b{color:#ff5252;font-size:15px}
+.hata{padding:12px 14px;font-size:12px;color:#ff8a80;white-space:pre-line;line-height:1.5}
+.bos{padding:26px 16px;color:#8696a0;line-height:1.6}
+button{margin:8px 14px;padding:7px 12px;background:#6c5ce7;color:#fff;border:0;border-radius:8px;font-weight:700;cursor:pointer}
+</style></head><body>
+<div id="ust">🩺 Özetle <small>PDF / resme sağ tık &gt; Özetle</small></div>
+<div id="bant"></div>
+<div id="durum"></div>
+<div id="govde"><div class="bos">Bir PDF ya da resim dosyasına <b>sağ tık &gt; Özetle</b> yap.<br>Özet Astra'daki "yapıştır" kutusuna kendisi düşer.</div></div>
+<script>
+const { ipcRenderer, clipboard } = require('electron');
+const $ = id => document.getElementById(id);
+let tum = '';
+function durum(t, r) { $('durum').textContent = t || ''; $('durum').style.color = r || '#aebac1'; }
+ipcRenderer.on('durum', (e, d) => durum(d.t, d.r));
+function bant(t, uy) { const b = $('bant'); b.textContent = t || ''; b.className = uy ? 'uy' : ''; b.style.display = t ? 'block' : 'none'; }
+ipcRenderer.on('durum', () => bant(''));
+ipcRenderer.on('teslim', (e, tamam) => { if (!tamam) bant('Astra açık görünmüyor. Özet panoya kopyalandı: Astra\'yı aç, "yapıştır" kutusuna yapıştır, DOLDUR\'a bas.', true); });
+ipcRenderer.on('sonuc', (e, s) => {
+  const g = $('govde'); g.textContent = '';
+  if (s.hata) { bant(''); const d = document.createElement('div'); d.className = 'hata'; d.textContent = 'Olmadı: ' + s.hata; g.appendChild(d); durum('', ''); return; }
+  const ps = s.persons || [];
+  if (!ps.length) { const d = document.createElement('div'); d.className = 'bos'; d.textContent = 'Dosyalardan tanınan bilgi çıkmadı. Doğru belge / ekran görüntüsü mü?'; g.appendChild(d); }
+  ps.forEach(p => {
+    const k = document.createElement('div'); k.className = 'kart';
+    const b = document.createElement('div'); b.className = 'baslik';
+    const ad = document.createElement('b'); ad.textContent = p.name || '(isim okunamadı)'; b.appendChild(ad);
+    const r = document.createElement('div'); r.className = 'rozet ' + (p.warnCount ? 'uy' : 'ok'); r.textContent = p.warnCount ? '⚠ ' + p.warnCount + ' alan kontrol' : '✓ tutarlı'; b.appendChild(r);
+    k.appendChild(b);
+    const kn = document.createElement('div'); kn.className = 'kaynak'; kn.textContent = (p.docs || []).length + ' kaynak: ' + (p.docs || []).join(', '); k.appendChild(kn);
+    p.lines.forEach(i => {
+      if (i.head) { const h = document.createElement('div'); h.className = 'ek'; h.textContent = i.head; k.appendChild(h); return; }
+      const hot = /^(Diploma No|Mezuniyet Tarihi|Uzmanlığını Aldığı Tarih)$/.test(i.l);
+      const s2 = document.createElement('div'); s2.className = 'sat' + (i.w ? ' w' : '') + (hot ? ' hot' : '');
+      s2.title = (i.w ? '⚠ ' + i.w + '\n' : '') + 'Tıkla: kopyala';
+      const a = document.createElement('span'); a.textContent = i.l; const v = document.createElement('b'); v.textContent = i.v; const w = document.createElement('span'); w.textContent = i.w ? '⚠' : '';
+      s2.append(a, v, w);
+      const yil = /^(Mezuniyet Tarihi|Uzmanlığını Aldığı Tarih)$/.test(i.l) && /(\d{4})\s*$/.exec(i.v);
+      const cv = yil ? yil[1] : i.v;
+      s2.addEventListener('click', () => { clipboard.writeText(cv); durum('✅ Kopyalandı: ' + cv, '#4cd98a'); });
+      k.appendChild(s2);
+    });
+    g.appendChild(k);
+  });
+  if ((s.errors || []).length) { const d = document.createElement('div'); d.className = 'hata'; d.textContent = 'Okunamayan dosyalar:\n' + s.errors.map(x => '• ' + x.name + ': ' + x.msg).join('\n'); g.appendChild(d); }
+  if (s.kopyalandi) { bant('✅ Bilgileri okudum! Astra\'yı aç, sağdaki panelden işlemlere devam et.'); durum('Özet panoya da kopyalandı.', '#4cd98a'); } else durum('', '');
+});
+</script></body></html>
