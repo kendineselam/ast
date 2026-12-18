@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         Astra Oto Teklif (numara listesiyle)
-// @version      4.7
+// @version      4.8
 // @description  Poliçe numaralarını yapıştırırsın; her biri için yenileme, İLERİ, Seç, SBM OTO, İLERİ x3, Sanal POS ve TEKLİF KAYIT adımlarını sırayla yapar. Poliçeyi kesmez, ödeme onaylamaz.
 // @match        https://astra.anadolusigorta.com.tr/*
 // @run-at       document_idle
@@ -228,6 +228,17 @@
             if (Date.now() - t0 > 60000) throw new Error('teklif PDF\'i hazırlanmadı');
             if (!D.calis) throw new Error('durduruldu');
             await bekle(300);
+        }
+        // Önizleme (PDF) yüklenmeden İNDİR'e basma: pencerede PDF çerçevesi tamamen yüklensin
+        adim('PDF önizlemesinin yüklenmesi bekleniyor');
+        const tp = Date.now();
+        while (Date.now() - tp < 15000) {
+            const f = document.querySelector('iframe[src^="blob:"]');
+            let hazir = false;
+            try { hazir = !!(f && f.contentDocument && f.contentDocument.readyState === 'complete' && f.contentDocument.body && f.contentDocument.body.children.length); } catch (e) { hazir = !!f; }
+            if (hazir) break;
+            if (!D.calis) throw new Error('durduruldu');
+            await bekle(250);
         }
         await bekle(1500);
         // İNDİR "isim sor" modundaysa pencere açmasın: kayıt penceresini kapat, soru gelirse hazır adı kabul et
