@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         WhatsApp Web - PDF Önizleme + Numara Kopyalama + Sorunları Çöz
 // @namespace    http://tampermonkey.net/
-// @version      7.3
+// @version      7.4
 // @description  WhatsApp Web: PDF'e tıklayınca kendi önizlememiz (PDF.js: seç/kopyala, ara, yazdır, indir) + +90 numaralarını tıkla-kopyala (+90 hariç) + WhatsApp menüsünün en üstüne "Sorunları çöz" (komple yenileme) + boş alana sağ tık menüsü.
 // @author       Yasinjo Remix
 // @match        https://web.whatsapp.com/*
@@ -1446,7 +1446,16 @@
                 const son = () => { try { w.removeEventListener('afterprint', son); } catch (e) { /* sessizce geç */ } setTimeout(temizle, 500); };
                 try { w.addEventListener('afterprint', son); } catch (e) { /* sessizce geç */ }
                 setTimeout(temizle, 10 * 60 * 1000);   // yedek temizlik
-                try { w.focus(); w.print(); } catch (e) { temizle(); onFail(); }
+                // Çerçeveden yazdırma bazı ortamlarda (ör. eklenti) sessizce hiçbir şey yapmayabiliyor:
+                // 2 sn içinde yazdırma başlamadıysa çalıştığı bilinen eski yönteme (sayfa içi yazdırma) geç.
+                let basladi = false;
+                const ob = () => { basladi = true; };
+                try { w.addEventListener('beforeprint', ob); window.addEventListener('beforeprint', ob); } catch (e) { /* sessizce geç */ }
+                setTimeout(() => {
+                    try { w.removeEventListener('beforeprint', ob); window.removeEventListener('beforeprint', ob); } catch (e) { /* sessizce geç */ }
+                    if (!basladi) { temizle(); onFail(); }
+                }, 2000);
+                try { w.focus(); w.print(); } catch (e) { basladi = true; temizle(); onFail(); }
             };
             list.forEach(u => {
                 const im = doc.createElement('img');
