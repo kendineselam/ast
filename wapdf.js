@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         WhatsApp Web - PDF Önizleme + Numara Kopyalama + Sorunları Çöz
 // @namespace    http://tampermonkey.net/
-// @version      7.5
+// @version      7.6
 // @description  WhatsApp Web: PDF'e tıklayınca kendi önizlememiz (PDF.js: seç/kopyala, ara, yazdır, indir) + +90 numaralarını tıkla-kopyala (+90 hariç) + WhatsApp menüsünün en üstüne "Sorunları çöz" (komple yenileme) + boş alana sağ tık menüsü.
 // @author       Yasinjo Remix
 // @match        https://web.whatsapp.com/*
@@ -2093,10 +2093,10 @@
         }
 
         // ---- HAFİF MOD: animasyon/geçiş/bulanıklık efektlerini kapatır (kasmayı azaltır) ----
-        const PERF_CSS = '*,*::before,*::after{animation-duration:.001s!important;animation-delay:0s!important;animation-iteration-count:1!important;transition-duration:.001s!important;transition-delay:0s!important;scroll-behavior:auto!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important}';
+        const PERF_CSS = '*,*::before,*::after{animation-duration:.001s!important;animation-delay:0s!important;animation-iteration-count:1!important;transition-duration:.001s!important;transition-delay:0s!important;scroll-behavior:auto!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important}#main [role="row"]{content-visibility:auto;contain-intrinsic-size:auto 70px}*:not(:focus):not(:focus-visible):not(:focus-within){box-shadow:none!important;text-shadow:none!important}[data-asset-chat-background-dark],[data-asset-chat-background-light]{background-image:none!important}[data-asset-chat-background-dark]::before,[data-asset-chat-background-light]::before{display:none!important}';
 
         function perfOn() {
-            try { return localStorage.getItem('wa_perf2') === '1'; } catch (e) { return false; }   // varsayılan: KAPALI (onayla açılır)
+            try { return localStorage.getItem('wa_perf2') !== '0'; } catch (e) { return true; }   // varsayılan: AÇIK (⚡ ile kapatılabilir)
         }
 
         function applyPerf() {
@@ -2207,7 +2207,7 @@
         // 2) autoplay özelliğiyle başlayanları yakala
         window.addEventListener('play', e => stopGif(e.target), true);
         // 3) Zaten oynayanları süpür
-        setInterval(() => { if (perfOn()) document.querySelectorAll('video').forEach(stopGif); }, 1500);
+        setInterval(() => { if (!document.hidden && perfOn()) document.querySelectorAll('video').forEach(stopGif); }, 1500);
 
         // ---- Animasyonlu resimler (GIF / animasyonlu çıkartma / APNG): o anki kareyi donuk resme çevir ----
         async function isAnimatedSrc(src) {
@@ -2305,7 +2305,7 @@
                 await scanBgs(root);
             } finally { imgBusy = false; }
         }
-        setInterval(scanImgs, 600);
+        setInterval(() => { if (!document.hidden) scanImgs(); }, 600);
 
         // ---- Hareketli SVG çıkartmalar (Lottie tarzı): o anki kareyi statik bir kopyayla değiştir ----
         function freezeSvg(sv) {
@@ -2367,10 +2367,10 @@
                 document.querySelectorAll('#main svg').forEach(v => { try { v.pauseAnimations(); } catch (x) {} });
             } catch (x) {}
         }
-        setInterval(pauseLoopingAnimations, 700);
+        setInterval(() => { if (!document.hidden) pauseLoopingAnimations(); }, 700);
 
         // Kaydırınca yeni gelen çıkartmalar da ilk çizimde (ekrana basılmadan) donsun
-        setInterval(() => { if (perfOn()) { try { freezeSvgStickers(); } catch (x) {} } }, 150);
+        setInterval(() => { if (!document.hidden && perfOn()) { try { freezeSvgStickers(); } catch (x) {} } }, 150);
         let svgRaf = false;
         function startSvgWatch() {
             new MutationObserver(() => {
@@ -2419,6 +2419,35 @@
             try { navigator.clipboard.writeText(info); } catch (x) {}
             fixToast('Teşhis v3 (panoya kopyalandı):\n' + info, 12000);
         }, true);
+
+        // ---- RAM gözcüsü: WhatsApp'ın JS belleği sınırı geçerse köşede "Yenile" uyarısı çıkar ----
+        const RAM_LIMIT_MB = 1000;
+        let ramSnooze = 0, ramBox = null;
+        function ramCheck() {
+            try {
+                if (document.hidden || Date.now() < ramSnooze || !document.body) return;
+                const m = performance.memory;
+                if (!m) return;
+                const mb = Math.round(m.usedJSHeapSize / 1048576);
+                if (mb < RAM_LIMIT_MB) { if (ramBox) ramBox.style.display = 'none'; return; }
+                if (document.getElementById('wa-fix-confirm')) return;
+                if (!ramBox || !document.body.contains(ramBox)) {
+                    ramBox = nEl('div', {
+                        position: 'fixed', right: '16px', bottom: '16px', zIndex: 2147483000, display: 'flex', alignItems: 'center',
+                        gap: '8px', background: '#233138', color: '#e9edef', border: '1px solid #3b4a54', borderRadius: '12px',
+                        padding: '10px 12px', fontFamily: 'sans-serif', fontSize: '13px'
+                    });
+                    ramBox.id = 'wa-fix-ram';
+                    ramBox.appendChild(nEl('span', { marginRight: '4px' }, ''));
+                    ramBox.appendChild(nBtn('🛠️ Yenile', '#c0392b', 'Sayfayı kökten yenile', () => { ramBox.style.display = 'none'; confirmHardReload(); }));
+                    ramBox.appendChild(nBtn('Sonra', '#2a3942', '1 saat sus', () => { ramSnooze = Date.now() + 60 * 60 * 1000; ramBox.style.display = 'none'; }));
+                    document.body.appendChild(ramBox);
+                }
+                ramBox.firstChild.textContent = '⚠️ WhatsApp ' + mb + ' MB bellek kullanıyor';
+                ramBox.style.display = 'flex';
+            } catch (e) {}
+        }
+        setInterval(ramCheck, 30000);
 
         applyPerf();
 
@@ -2529,7 +2558,7 @@
                 applyPerf();
             }
         }
-        setInterval(() => { try { injectKit(); } catch (e) {} }, 3000);
+        setInterval(() => { if (document.hidden) return; try { injectKit(); } catch (e) {} }, 3000);
 
         // --- WhatsApp'ın kendi menüsünün (Kişi bilgisi / Ara / ...) EN ÜSTÜNE "Sorunları çöz" ekle ---
         const INFO_TEXTS = ['Kişi bilgisi', 'Grup bilgisi', 'Topluluk bilgisi', 'Contact info', 'Group info', 'Community info'];
@@ -2878,6 +2907,23 @@
             expandSlash(an, upto - (m[1].length + 1), upto, note.text).then(() => { slashBusy = false; }, () => { slashBusy = false; });
         }, true);
 
+        // ---- Sol şeritte kullanılmayan bölümleri GİZLE (silmez, sadece görünmez): Durum, Kanallar, Topluluklar, Katalog, Reklam ----
+        // Geri açmak için konsolda: localStorage.setItem('wa_hide_strip','0') yazıp sayfayı yenile
+        const STRIP_HIDE = /^(durum|status|kanallar|channels|topluluklar|communities|katalog|catalog|reklam|advertis|işletme|isletme|business|mağaza|magaza|store|shop|ürün|urun|product|araçlar|araclar|tools)/i;
+        const STRIP_ICON = /store|shop|catalog|business|megaphone|advert|ads|status|channel|communit/i;
+        function hideStrip() {
+            try { if (localStorage.getItem('wa_hide_strip') === '0') return; } catch (e) {}
+            const SEC = '[data-testid^="navbar-"]:not([data-testid="navbar-footer-section"])';
+            document.querySelectorAll(SEC + ' [aria-label], ' + SEC + ' [data-icon]').forEach(b => {
+                if (b.closest('#wa-fix-ver')) return;
+                const lab = (b.getAttribute('aria-label') || '').trim();
+                const ic = b.getAttribute('data-icon') || '';
+                if (!(lab && STRIP_HIDE.test(lab)) && !(ic && STRIP_ICON.test(ic))) return;
+                const item = b.closest(SEC.split(',')[0] + ' > div > div');
+                if (item && !item.dataset.waStrip) { item.dataset.waStrip = '1'; item.style.setProperty('display', 'none', 'important'); }
+            });
+        }
+
         function replaceMetaAI() {
             const btn = document.querySelector('button[aria-label="Meta AI"]') || document.querySelector('#wa-fix-ver') && document.querySelector('button[data-wa-metaai]');
             let item, hideItem = true;
@@ -2944,7 +2990,7 @@
             if (item._before) item.parentElement.insertBefore(ver, item._before); else item.parentElement.insertBefore(ver, item.nextSibling);
             if (hideItem) item.style.setProperty('display', 'none', 'important');
         }
-        setInterval(() => { try { replaceMetaAI(); } catch (e) {} }, 3000);
+        setInterval(() => { if (document.hidden) return; try { replaceMetaAI(); } catch (e) {} try { hideStrip(); } catch (e) {} }, 3000);
 
         let injectScheduled = false;
         function startMenuWatch() {
@@ -2957,7 +3003,7 @@
                 }
                 if (!added) return;
                 injectScheduled = true;
-                setTimeout(() => { injectScheduled = false; try { injectIntoMenu(); } catch (e) {} try { injectKit(); } catch (e) {} try { replaceMetaAI(); } catch (e) {} try { scanImgs(); } catch (e) {} try { if (perfOn()) document.querySelectorAll('video').forEach(stopGif); } catch (e) {} }, 150);
+                setTimeout(() => { injectScheduled = false; try { injectIntoMenu(); } catch (e) {} try { injectKit(); } catch (e) {} try { replaceMetaAI(); } catch (e) {} try { hideStrip(); } catch (e) {} try { scanImgs(); } catch (e) {} try { if (perfOn()) document.querySelectorAll('video').forEach(stopGif); } catch (e) {} }, 150);
             }).observe(document.body, { childList: true, subtree: true });
         }
         if (document.body) startMenuWatch();
