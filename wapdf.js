@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         WhatsApp Web - PDF Önizleme + Numara Kopyalama + Sorunları Çöz
 // @namespace    http://tampermonkey.net/
-// @version      7.4
+// @version      7.5
 // @description  WhatsApp Web: PDF'e tıklayınca kendi önizlememiz (PDF.js: seç/kopyala, ara, yazdır, indir) + +90 numaralarını tıkla-kopyala (+90 hariç) + WhatsApp menüsünün en üstüne "Sorunları çöz" (komple yenileme) + boş alana sağ tık menüsü.
 // @author       Yasinjo Remix
 // @match        https://web.whatsapp.com/*
@@ -1467,10 +1467,17 @@
         }).catch(basarisiz);
     }
 
+    let printBusy = false;
     function printPdf() {
+        if (printBusy) return;                       // üst üste basılırsa ikinci yazdırmayı engelle
+        printBusy = true;
+        setTimeout(() => { printBusy = false; }, 3000);
         if (pdfReady) {
-            // Önce temiz çerçeveden yazdır; olmazsa eski yöntem (sayfa CSS'i + satır içi koruma)
-            printViaFrame(printWithGuard);
+            const n = document.querySelectorAll('#wa-pdf-pages .wa-page canvas').length;
+            // Normal PDF'ler: anında, çalıştığı bilinen yöntemle yazdır.
+            // Çok sayfalı (büyük) PDF'ler: temiz çerçeveyle dene, olmazsa aynı yönteme geç.
+            if (n > 12) printViaFrame(printWithGuard);
+            else printWithGuard();
         } else if (currentUrl) {
             window.open(currentUrl, '_blank');
         }
