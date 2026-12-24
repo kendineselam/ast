@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Astra Oto İlerlet (Özetle sonrası)
-// @version      1.6
-// @description  Doktor özeti gelince panel sorar: TC + TIBBİ/HEKİM. "Evet" dersen Astra'da ürünü (275) seçer, TC'yi yazar, EKLE, İLERİ, TIBBİ/HEKİM ve DOLDUR'a basar. Poliçeyi kesmez, ödeme yapmaz. "Hayır" dersen hiçbir şeye dokunmaz.
+// @version      1.7
+// @description  Doktor özeti gelince panel sorar: TC + TIBBİ/HEKİM. "Evet" dersen Astra'da ürünü (275) seçer, TC'yi yazar, EKLE, İLERİ, TIBBİ/HEKİM ve DOLDUR'a basar. Alanlar dolunca İLERİ x3, Sanal POS, 1 Taksit, TEKLİF KAYIT. Poliçeyi kesmez, ödeme yapmaz. "Hayır" dersen hiçbir şeye dokunmaz.
 // @match        https://astra.anadolusigorta.com.tr/*
 // @match        https://web.whatsapp.com/*
 // @run-at       document_idle
@@ -233,6 +233,87 @@
         try { $s.select2('close'); } catch (e) { /* kapanmış */ }
         await bekle(600); await bosta(800, 8000);
     }
+    // ---------- doldurulduktan sonra: sorular tamamen dolunca İLERİ x3 → Sanal POS → 1 Taksit → TEKLİF KAYIT ----------
+    // Zorunlu (kırmızı yıldızlı) sorular dolu mu? Hastane vb. alanları sen doldurursun; hepsi dolunca devam edilir.
+    function zorunluBos() {
+        const t = document.getElementById('productQuestionsTable'); if (!t) return ['soru tablosu yok'];
+        const bos = [];
+        t.querySelectorAll('tr.question-row').forEach(tr => {
+            const td = tr.querySelector('td.col-question-name'); if (!td || !td.querySelector('.required-field')) return;
+            const ad = (td.textContent || '').replace(/\s+/g, ' ').replace('*', '').trim();
+            const rad = [].slice.call(tr.querySelectorAll('input[type="radio"]'));
+            if (rad.length) { if (!rad.some(r => r.checked)) bos.push(ad); return; }
+            const alan = [].slice.call(tr.querySelectorAll('select,input,textarea')).filter(x => x.type !== 'hidden' && x.type !== 'button' && x.type !== 'checkbox' && !x.classList.contains('select2-search__field'));
+            if (!alan.length) return;
+            if (!alan.some(x => String(x.value || '').trim() !== '' && String(x.value) !== '-1')) bos.push(ad);
+        });
+        return bos;
+    }
+    async function devam(durum) {
+        // 1) her şey dolana kadar bekle (en çok 20 dk); dolu hali 2 sn sabit kalmalı
+        const t0 = Date.now(); let dolu = 0;
+        while (true) {
+            dur();
+            if (Date.now() - t0 > 20 * 60000) throw new Error('Alanlar 20 dakikada dolmadı, ilerletmedim');
+            const b = zorunluBos();
+            if (!b.length) { if (++dolu >= 4) break; } else { dolu = 0; durum('Hastane vb. alanları doldur. Boş: ' + b.slice(0, 3).join(', ') + (b.length > 3 ? ' +' + (b.length - 3) : '')); }
+            await bekle(500);
+        }
+        await bosta(500, 6000); dur();
+        // 1b) alanlar dolu: yanlış hastane vb. seçilmiş olabilir, sor
+        const cevap = await new Promise(res => {
+            const k = kutuAc(); k.textContent = '';
+            k.appendChild(el('div', 'font-weight:800;font-size:15px;margin-bottom:6px', '✅ Alanlar dolu'));
+            k.appendChild(el('div', 'color:#cbd5e1;margin-bottom:10px', 'Hastane, uzmanlık vb. doğru mu? Oto ilerleyeyim mi? (İLERİ x3, Sanal POS, 1 Taksit, TEKLİF KAYIT)'));
+            const sat = el('div', 'display:flex;gap:8px');
+            sat.appendChild(btn('Evet, ilerle', '#16a34a', () => res(true)));
+            sat.appendChild(btn('Hayır', '#b91c1c', () => res(false)));
+            k.appendChild(sat);
+        });
+        if (!cevap) { iptal = true; throw new Error('__iptal'); }
+        ilerlemePaneli(); durum('İLERİ\'lere basıyorum…');
+        // 2) üç İLERİ
+        const adimlar = [['#policyBenefitSubmitBtn', 'İLERİ 1/3'], ['#policyBenefitTeminatSubmitBtn', 'İLERİ 2/3'], ['#policyBenefitDetailSubmitBtn', 'İLERİ 3/3']];
+        for (const [sel, ad] of adimlar) {
+            durum(ad + '…');
+            const e = await bul(sel, 30000, x => gorunur(x) && !x.disabled);
+            if (!e) throw new Error(ad + ' düğmesini bulamadım');
+            await bosta(800, 10000); dur();
+            e.click();
+            await bekle(800); await bosta(1500, 20000); dur();
+        }
+        // 3) Sanal POS (değer 4)
+        durum('Sanal POS seçiyorum…');
+        const sel = await bul('#select_as_afs_collectionmethod', 30000);
+        if (!sel) throw new Error('Ödeme tipi kutusunu bulamadım');
+        await bosta(800, 8000); dur();
+        const j = jq();
+        if (String(sel.value) !== '4') {
+            if (j) j(sel).val('4').trigger('change'); else { sel.value = '4'; sel.dispatchEvent(new Event('change', { bubbles: true })); }
+            await bekle(600); await bosta(1500, 15000);
+        }
+        if (String(sel.value) !== '4') throw new Error('Sanal POS seçilemedi');
+        dur();
+        // 4) 1 Taksit
+        durum('1 Taksit seçiyorum…');
+        const tk = await bul('#select_as_afs_paymentterm', 20000);
+        if (!tk) throw new Error('Taksit kutusunu bulamadım');
+        let opt = null; const t1 = Date.now();
+        while (Date.now() - t1 < 15000 && !opt) { dur(); opt = [].slice.call(tk.options).find(o => /^\s*1\s*taksit/i.test(o.textContent)) || null; if (!opt) await bekle(300); }
+        if (!opt) throw new Error('"1 Taksit" seçeneğini bulamadım, sen seç');
+        if (tk.value !== opt.value) {
+            if (j) j(tk).val(opt.value).trigger('change'); else { tk.value = opt.value; tk.dispatchEvent(new Event('change', { bubbles: true })); }
+            await bekle(600); await bosta(1000, 10000);
+        }
+        dur();
+        // 5) TEKLİF KAYIT (yalnız teklifi kaydeder; poliçe kesmez, ödeme almaz)
+        durum('TEKLİF KAYIT\'a basıyorum…');
+        const kayit = await bul('#btn_TeklifKayit', 20000, x => gorunur(x) && !x.disabled);
+        if (!kayit) throw new Error('TEKLİF KAYIT düğmesini bulamadım');
+        dur();
+        kayit.click();
+        await bekle(800); await bosta(1500, 20000);
+    }
     async function baslat(plan) {
         iptal = false;
         if (!CREATE_RE.test(location.pathname)) {   // önce Teklif/Poliçe Girişi sayfasına git, orada devam eder
@@ -247,10 +328,11 @@
         const durum = ilerlemePaneli();
         try {
             await akis(plan, durum);
-            durum('✅ Tamam: seçildi ve dolduruldu. Kontrol et.' + (notlar.length ? ' ⚠ ' + notlar.join('; ') : ''));
-            setTimeout(kapat, notlar.length ? 9000 : 4000);
+            await devam(durum);
+            durum('✅ Teklif kaydedildi. Poliçe kesilmedi, ödeme alınmadı. Kontrol et.' + (notlar.length ? ' ⚠ ' + notlar.join('; ') : ''));
+            setTimeout(kapat, notlar.length ? 12000 : 8000);
         } catch (e) {
-            if (String(e && e.message) === '__iptal') return;
+            if (String(e && e.message) === '__iptal') { if (kutu) { const x = document.getElementById('oto-durum'); if (x) x.textContent = 'Durduruldu. Gerisini sen yap.'; else { kutu.textContent = ''; kutu.appendChild(el('div', 'font-weight:700', 'Durduruldu. Gerisini sen yap.')); } setTimeout(kapat, 3000); } return; }
             durum('⚠ ' + ((e && e.message) || e) + '. Gerisini sen yap.');
             setTimeout(kapat, 9000);
         }
