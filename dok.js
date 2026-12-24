@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         WhatsApp Özetle (Doktor Bilgi Okuyucu köprüsü)
 // @namespace    http://tampermonkey.net/
-// @version      5.9
+// @version      6.0
 // @description  WhatsApp Web: PDF / resim mesajına sağ tık > "Özetle". Doktor Bilgi Okuyucu gömülü; arka planda otomatik açılır, özet WhatsApp'ın içinde çıkar.
 // @author       Yasinjo Remix
 // @match        https://web.whatsapp.com/*
@@ -393,7 +393,7 @@
     // Genel okuyucu bu düzende Ad ile "Doğum Tarihi"ni birleştirip eğitim tablosunu hiç çıkaramıyordu. Burada kelime konumlarından okunur.
     // Yalnız bu başlıklar varsa ve sonuç sağlam çıkarsa devreye girer; olmazsa eski okuma aynen kalır.
     const dbbF = s => String(s || '').normalize('NFD').replace(/\p{M}/gu, '').replace(/ı/g, 'i').toUpperCase().replace(/[^A-Z0-9 ]+/g, ' ').replace(/\s+/g, ' ').trim();
-    function isDbbLayout(text) { const f = dbbF(text); return f.indexOf('KISISEL BILGILERINIZ') >= 0 && f.indexOf('EGITIM BILGILERINIZ') >= 0; }
+    function isDbbLayout(text) { const f = dbbF(text); return f.indexOf('KISISEL BILGILERINIZ') >= 0 && (f.indexOf('EGITIM BILGILERINIZ') >= 0 || (f.indexOf('DIPLOMA') >= 0 && f.indexOf('TESCIL') >= 0 && f.indexOf('IPTAL') >= 0)); }   // "Eğitim Bilgileriniz" başlığı kırpılmış ekran görüntülerinde de tanı
     function dbbFromWords(E, doc, ws) {
         // tablo çizgilerinden doğan OCR kirini at: harf/rakam içermeyen ya da güveni çok düşük kısa parçalar
         ws = ws.filter(w => w && w.t && /[A-Za-zÇĞİÖŞÜçğıöşü0-9]/.test(w.t) && !(w.c != null && w.c < 40 && !/\d{2}/.test(w.t)));
@@ -409,7 +409,11 @@
         const rows = rowsOf(ws);
         const rowF = r => dbbF(r.w.map(w => w.t).join(' '));
         const rk = rows.find(r => rowF(r).indexOf('KISISEL BILGILERINIZ') === 0);
-        const re = rows.find(r => rowF(r).indexOf('EGITIM BILGILERINIZ') === 0);
+        let re = rows.find(r => rowF(r).indexOf('EGITIM BILGILERINIZ') === 0);
+        if (!re) {   // başlık ekranda yoksa (kaydırılmış / kırpılmış görüntü) tablo başlığı satırından türet
+            const hr = rows.find(r => { const f = rowF(r); return f.indexOf('DIPLOMA') >= 0 && f.indexOf('TESCIL') >= 0; });
+            if (hr) re = { yc: hr.yc - H * 2 };
+        }
         if (!rk || !re || re.yc <= rk.yc) return null;
         // ---- kişisel bilgiler ----
         const person = {};
@@ -446,8 +450,11 @@
         one(0, first(f => f === 'EGITIM'), 0); one(1, first(f => f === 'UNIVERSITE'), 0); one(2, first(f => f === 'FAKULTE'), 0);
         one(3, first(f => f === 'MEZUNIYET'), 0); one(4, first(f => f === 'DIPLOMA'), 0); one(5, tes, 0); one(6, tes, 1);
         one(7, first(f => f === 'BRANS'), 0); one(8, ipt, 0); one(9, ipt, 1);
-        for (let i = 0; i < 8; i++) if (col[i] == null) return null;
-        for (let i = 1; i < 8; i++) if (col[i] <= col[i - 1]) return null;
+        // sol sütunlar (Eğitim/Üniversite/Fakülte/Mezuniyet) ekranda kesilmişse yalnız Diploma + Tescil sütunlarını oku
+        const kismi = col[4] != null && col[5] != null && col[6] != null && [0, 1, 2, 3].some(i => col[i] == null);
+        const has = i => col[i] != null;
+        if (!kismi) for (let i = 0; i < 8; i++) if (col[i] == null) return null;
+        let onceki = -1e9; for (let i = 0; i < 8; i++) { if (col[i] == null) continue; if (col[i] <= onceki) return null; onceki = col[i]; }
         let hdrBottom = Math.max.apply(null, defY.filter(y => y != null));
         zone.forEach(w => {   // başlığın ikinci satırı (Tarihi / Numarası / Sebebi)
             const f = dbbF(w.t); if (f !== 'TARIHI' && f !== 'NUMARASI' && f !== 'SEBEBI') return;
@@ -492,7 +499,7 @@
             };
             const e = {};
             const add = (k, v, ok, why) => { if (v) e[k] = [tescilCand(doc, v, ok, why)]; };
-            const eg = cell(0);
+            const eg = has(0) ? cell(0) : '';
             const egf = dbbF(eg), ym = /^Y\S*\s*OGR\S*\s*(\d)\s*YIL/.exec(egf.replace(/\./g, ' ').replace(/\s+/g, ' '));
             if (ym) add('egitimAdi', 'Yük.Öğr.(' + ym[1] + ' YIL)', true);
             else if (/DIS HEK\w*\s+UZMAN/.test(egf)) add('egitimAdi', 'DİŞ HEKİMLİĞİNDE UZMANLIK', true);
@@ -500,12 +507,12 @@
             else if (/UZMAN/.test(egf)) add('egitimAdi', 'TIPTA UZMANLIK', true);
             else if (eg) add('egitimAdi', eg, true);
             const fixU = s => trUp(s).replace(/(ÜNİVERSİTE)\s+(Sİ)\b/g, '$1$2');
-            add('universite', fixU(cell(1)), true); add('fakulte', fixU(cell(2)), true);
-            const mz = cell(3); if (mz) { const r = E.PARSERS.date(mz); add('mezuniyetTarihi', r.v, r.ok, r.why); }
+            if (has(1)) add('universite', fixU(cell(1)), true); if (has(2)) add('fakulte', fixU(cell(2)), true);
+            const mz = has(3) ? cell(3) : ''; if (mz) { const r = E.PARSERS.date(mz); add('mezuniyetTarihi', r.v, r.ok, r.why); }
             const dn = cell(4).replace(/\s+/g, ''); if (dn) { const r = E.PARSERS.num(dn); add('diplomaNo', r.v, r.ok, r.why); }
             const tt = cell(5); if (tt) { const r = E.PARSERS.date(tt); add('tescilTarihi', r.v, r.ok, r.why); }
             const tn = cell(6).replace(/\s+/g, ''); if (tn) { const r = E.PARSERS.num(tn); add('tescilNo', r.v, r.ok, r.why); }
-            add('brans', trUp(cell(7)), true);
+            if (has(7)) add('brans', trUp(cell(7)), true);
             if (Object.keys(e).length >= 3 && (e.mezuniyetTarihi || e.tescilTarihi || e.diplomaNo || e.tescilNo)) edus.push(e);
         });
         if (!edus.length) return null;
