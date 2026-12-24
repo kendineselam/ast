@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         Astra Oto Teklif (numara listesiyle)
-// @version      7.1
+// @version      7.2
 // @description  Poliçe numaralarını yapıştırırsın; her biri için yenileme, İLERİ, Seç, SBM OTO, İLERİ x3, Sanal POS ve TEKLİF KAYIT adımlarını sırayla yapar. Poliçeyi kesmez, ödeme onaylamaz.
 // @match        https://astra.anadolusigorta.com.tr/*
 // @run-at       document_idle
@@ -666,6 +666,43 @@
     function pSor(no) {   // ekranda onay sorusu; Evet → true, Hayır → false
         return new Promise(res => { pSoruNo = no; pKarar = v => { pSoruNo = ''; pKarar = null; pYenile(); res(v); }; pAcik = true; pYenile(); });
     }
+    // Başta seçtiğin ödeme tipini (Sanal POS / Nakit) ve 1 Taksit'i ödeme ekranında seçer
+    async function pSelSec(id, re, ad) {
+        const sel = await pBul('#' + id, 20000);
+        let opt = null; const t0 = Date.now();
+        while (Date.now() - t0 < 15000 && !opt) { pDur(); opt = Array.from(sel.options).find(o => re.test(o.textContent)) || null; if (!opt) await bekle(300); }
+        if (!opt) throw new Error('"' + ad + '" seçeneğini bulamadım, sen seç');
+        if (sel.value !== opt.value) {
+            const j = jq();
+            if (j) j(sel).val(opt.value).trigger('change'); else { sel.value = opt.value; sel.dispatchEvent(new Event('change', { bubbles: true })); }
+            await bekle(700); await pIslem();
+        }
+    }
+    async function pOdemeAyarla() {
+        const nakit = PD.odeme === 'nakit';
+        pAdim((nakit ? 'Nakit' : 'Sanal POS') + ' seçiyorum…');
+        await pSelSec('select_as_afs_collectionmethod', nakit ? /nakit/i : /sanal\s*pos/i, nakit ? 'Nakit' : 'Sanal POS');
+        await pSelSec('select_as_afs_paymentterm', /^\s*1\s*taksit/i, '1 Taksit');
+        await bekle(500); pDur();
+    }
+    // Başlat'a basınca ekranın ortasında: ödeme tipi sorusu (Sanal POS 1 / Nakit 1)
+    function pTipSor() {
+        return new Promise(res => {
+            const eski = document.getElementById('oto-pol-tip'); if (eski) eski.remove();
+            const o = el('div', 'position:fixed;inset:0;z-index:2147483647;display:flex;align-items:center;justify-content:center;background:rgba(15,23,42,.55)');
+            o.id = 'oto-pol-tip';
+            const q = el('div', 'width:min(440px,90vw);padding:20px 22px;border:3px solid #fbbf24;border-radius:16px;background:#1c1917;color:#fff;box-shadow:0 10px 40px rgba(0,0,0,.6);font:15px/1.5 "Segoe UI",Arial,sans-serif;text-align:center');
+            q.appendChild(el('div', 'font-weight:800;font-size:18px;margin-bottom:6px;color:#fde68a', '💳 Bu teklifler nasıl poliçelendirilsin?'));
+            q.appendChild(el('div', 'margin-bottom:14px;color:#e7e5e4', 'Seçtiğin ödeme tipi ve 1 Taksit, ödeme ekranında kendiliğinden seçilir.'));
+            const bitir = v => { o.remove(); res(v); };
+            const sat = el('div', 'display:flex;gap:12px');
+            const b1 = el('button', 'flex:1;padding:14px;border:0;border-radius:10px;background:#2563eb;color:#fff;font:800 15px "Segoe UI",Arial,sans-serif;cursor:pointer', 'Sanal POS 1'); b1.type = 'button'; b1.onclick = () => bitir('sanal');
+            const b2 = el('button', 'flex:1;padding:14px;border:0;border-radius:10px;background:#0d9488;color:#fff;font:800 15px "Segoe UI",Arial,sans-serif;cursor:pointer', 'Nakit 1'); b2.type = 'button'; b2.onclick = () => bitir('nakit');
+            sat.appendChild(b1); sat.appendChild(b2); q.appendChild(sat);
+            const ip = el('button', 'margin-top:12px;border:0;background:transparent;color:#a8a29e;font:700 13px "Segoe UI",Arial,sans-serif;cursor:pointer;text-decoration:underline', 'Vazgeç'); ip.type = 'button'; ip.onclick = () => bitir(null);
+            q.appendChild(ip); o.appendChild(q); document.body.appendChild(o);
+        });
+    }
     async function pNumara(no) {
         pAdim('Numara: ' + no);
         const g = await pBul('#inputPolicyNo', 30000, gorunur);
@@ -694,6 +731,7 @@
             await bekle(300);
         }
         await pIslem(); await bekle(1200);
+        await pOdemeAyarla();
         const onay = await pSor(no);
         if (!onay) return { durum: 'ATLANDI', ac: 'Poliçelendirmeyi onaylamadın (' + pOdeme() + ')' };
         pDur();
@@ -731,11 +769,13 @@
             if (PD.calis && PD.i >= PD.liste.length) { PD.calis = false; PD.sebep = 'Bitti.'; pKaydet(); }
         } finally { pKosuyor = false; pYenile(); }
     }
-    function pBaslat(txt) {
+    async function pBaslat(txt) {
         if (D.calis) { PD.sebep = 'Oto Teklif çalışıyor, önce onu durdur.'; pYenile(); return; }
         const liste = Array.from(new Set(String(txt || '').split(/[\s,;]+/).filter(x => /^\d{6,}$/.test(x))));
         if (!liste.length) { PD.sebep = 'Geçerli teklif numarası bulamadım.'; pYenile(); return; }
-        PD = { calis: true, liste, i: 0, sonuc: [], gunluk: [], sebep: '', basildi: '', yeni: false, sahip: TAB };
+        const tip = await pTipSor();
+        if (!tip) return;
+        PD = { calis: true, liste, i: 0, sonuc: [], gunluk: [], sebep: '', basildi: '', yeni: false, sahip: TAB, odeme: tip };
         pKaydet(); pAcik = true; pYenile(); pDongu();
     }
     function pDurdur() { PD.calis = false; PD.sebep = 'Durduruldu.'; pKaydet(); if (pKarar) pKarar(false); pYenile(); }
@@ -784,7 +824,7 @@
             bt.onclick = () => pBaslat(ta.value); pPanel.appendChild(bt);
             if (PD.sebep) pPanel.appendChild(el('div', 'margin-top:5px;color:#fcd34d', PD.sebep));
         } else {
-            pPanel.appendChild(el('div', 'color:#cbd5e1', 'Sıra: ' + Math.min(PD.i + 1, PD.liste.length) + ' / ' + PD.liste.length + (PD.liste[PD.i] ? ' · ' + PD.liste[PD.i] : '')));
+            pPanel.appendChild(el('div', 'color:#cbd5e1', (PD.odeme === 'nakit' ? 'Nakit 1' : 'Sanal POS 1') + ' · Sıra: ' + Math.min(PD.i + 1, PD.liste.length) + ' / ' + PD.liste.length + (PD.liste[PD.i] ? ' · ' + PD.liste[PD.i] : '')));
             const db = el('button', 'margin:6px 0;width:100%;padding:7px;border:0;border-radius:8px;background:#b91c1c;color:#fff;font:800 12px "Segoe UI",Arial,sans-serif;cursor:pointer', '■ Durdur'); db.type = 'button'; db.onclick = pDurdur; pPanel.appendChild(db);
         }
         pSoruKutusu();
