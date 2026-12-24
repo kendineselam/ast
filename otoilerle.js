@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Astra Oto İlerlet (Özetle sonrası)
-// @version      1.7
-// @description  Doktor özeti gelince panel sorar: TC + TIBBİ/HEKİM. "Evet" dersen Astra'da ürünü (275) seçer, TC'yi yazar, EKLE, İLERİ, TIBBİ/HEKİM ve DOLDUR'a basar. Alanlar dolunca İLERİ x3, Sanal POS, 1 Taksit, TEKLİF KAYIT. Poliçeyi kesmez, ödeme yapmaz. "Hayır" dersen hiçbir şeye dokunmaz.
+// @version      1.8
+// @description  Doktor özeti gelince panel sorar: TC + TIBBİ/HEKİM. "Evet" dersen Astra'da ürünü (275) seçer, TC'yi yazar, EKLE, İLERİ, TIBBİ/HEKİM ve DOLDUR'a basar. Alanlar dolunca onay sorar: SBM OTO, İLERİ x3, Sanal POS, 1 Taksit, TEKLİF KAYIT. Poliçeyi kesmez, ödeme yapmaz. "Hayır" dersen hiçbir şeye dokunmaz.
 // @match        https://astra.anadolusigorta.com.tr/*
 // @match        https://web.whatsapp.com/*
 // @run-at       document_idle
@@ -264,14 +264,20 @@
         const cevap = await new Promise(res => {
             const k = kutuAc(); k.textContent = '';
             k.appendChild(el('div', 'font-weight:800;font-size:15px;margin-bottom:6px', '✅ Alanlar dolu'));
-            k.appendChild(el('div', 'color:#cbd5e1;margin-bottom:10px', 'Hastane, uzmanlık vb. doğru mu? Oto ilerleyeyim mi? (İLERİ x3, Sanal POS, 1 Taksit, TEKLİF KAYIT)'));
+            k.appendChild(el('div', 'color:#cbd5e1;margin-bottom:10px', 'Hastane, uzmanlık vb. doğru mu? Oto ilerleyeyim mi? (SBM OTO, İLERİ x3, Sanal POS, 1 Taksit, TEKLİF KAYIT)'));
             const sat = el('div', 'display:flex;gap:8px');
             sat.appendChild(btn('Evet, ilerle', '#16a34a', () => res(true)));
             sat.appendChild(btn('Hayır', '#b91c1c', () => res(false)));
             k.appendChild(sat);
         });
         if (!cevap) { iptal = true; throw new Error('__iptal'); }
-        ilerlemePaneli(); durum('İLERİ\'lere basıyorum…');
+        ilerlemePaneli(); durum('SBM OTO\'ya basıyorum…');
+        const sbm = await bul('#astra-sbm-oto', 20000, x => gorunur(x) && !x.disabled);
+        if (!sbm) throw new Error('SBM OTO düğmesini bulamadım, sen bas');
+        await bosta(800, 10000); dur();
+        sbm.click();
+        await bekle(1000); await bosta(2000, 30000); await bekle(2000); dur();   // kutu dolsun
+        durum('İLERİ\'lere basıyorum…');
         // 2) üç İLERİ
         const adimlar = [['#policyBenefitSubmitBtn', 'İLERİ 1/3'], ['#policyBenefitTeminatSubmitBtn', 'İLERİ 2/3'], ['#policyBenefitDetailSubmitBtn', 'İLERİ 3/3']];
         for (const [sel, ad] of adimlar) {
