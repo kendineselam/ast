@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         Astra Oto Teklif (numara listesiyle)
-// @version      7.4
+// @version      7.5
 // @description  Poliçe numaralarını yapıştırırsın; her biri için yenileme, İLERİ, Seç, SBM OTO, İLERİ x3, Sanal POS ve TEKLİF KAYIT adımlarını sırayla yapar. Poliçeyi kesmez, ödeme onaylamaz.
 // @match        https://astra.anadolusigorta.com.tr/*
 // @run-at       document_idle
@@ -874,11 +874,23 @@
     let P = null, tab = null, acik = false, gizli = false;
     function el(tag, css, txt) { const e = document.createElement(tag); if (css) e.style.cssText = css; if (txt != null) e.textContent = txt; return e; }
     function tabKur() {
+        pTabKur();
         if (tab && document.body.contains(tab)) return;
         tab = el('button', 'position:fixed;left:0;bottom:90px;z-index:2147483645;padding:5px 8px;border:0;border-radius:0 8px 8px 0;background:#0f766e;color:#fff;font:700 11px "Segoe UI",Arial,sans-serif;cursor:pointer;opacity:.85', '📋 Oto Teklif');
         tab.type = 'button'; tab.id = 'oto-teklif-tab';
         tab.onclick = () => { acik = !acik; gizli = false; panelYenile(); };
         document.body.appendChild(tab);
+    }
+    // Oto Poliçe sekmesi: 😉 düğmesinin biraz altında, kenarda
+    function pTabKur() {
+        if (!document.body) return;
+        let t = document.getElementById('oto-pol-tab');
+        if (!t) {
+            t = el('button', 'position:fixed;left:0;top:calc(60% + 58px);z-index:2147483645;padding:5px 8px;border:0;border-radius:0 8px 8px 0;background:#d97706;color:#fff;font:700 11px "Segoe UI",Arial,sans-serif;cursor:pointer;opacity:.9', '📄 Oto Poliçe');
+            t.type = 'button'; t.id = 'oto-pol-tab';
+            t.onclick = () => { pAcik = !pAcik; pYenile(); };
+            document.body.appendChild(t);
+        }
     }
     function panelYenile() {
         tabKur();
@@ -893,8 +905,6 @@
         bas.appendChild(el('div', 'font-weight:800;font-size:13px', '📋 Oto Teklif'));
         const kp = el('button', 'border:0;background:transparent;color:#94a3b8;font:700 14px Arial;cursor:pointer;padding:0 4px', '–'); kp.type = 'button'; kp.title = 'Küçült (çalışmayı durdurmaz)';
         kp.onclick = () => { acik = false; gizli = true; if (P) { P.remove(); P = null; } }; bas.appendChild(kp);
-        const pb = el('button', 'border:0;border-radius:7px;background:#f59e0b;color:#111;font:800 11px "Segoe UI",Arial,sans-serif;cursor:pointer;padding:3px 7px;margin-right:4px', '📄 Oto Poliçe'); pb.type = 'button'; pb.id = 'oto-pol-ac';
-        pb.onclick = () => { pAcik = !pAcik; pYenile(); }; bas.insertBefore(pb, kp);
         P.appendChild(bas);
         const calisiyor = !!D.calis;
         const kSat = el('div', 'margin:2px 0 6px;display:flex;gap:5px;align-items:center;flex-wrap:wrap;color:#cbd5e1;font-size:11px');

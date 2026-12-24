@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Astr
 // @namespace    astra-sade-tema
-// @version      12.1
+// @version      12.2
 // @description  Anadolu Sigorta Astra arayüzünü sadeleştirir, modern ve profesyonel bir görünüm verir
 // @match        https://astra.anadolusigorta.com.tr/*
 // @match        https://asenta.anadolusigorta.com.tr/*
@@ -2713,7 +2713,7 @@ if (/^asenta\./i.test(location.hostname)) {
         if (!document.getElementById('astra-go-css')) {
             const st = document.createElement('style'); st.id = 'astra-go-css';
             st.textContent =
-                '#astra-go{position:fixed;left:10px;top:68%;z-index:99998;font-family:Segoe UI,system-ui,Arial,sans-serif;}' +
+                '#astra-go{position:fixed;left:10px;top:60%;z-index:99998;font-family:Segoe UI,system-ui,Arial,sans-serif;}' +
                 '#astra-go [data-b]{width:46px;height:46px;border-radius:50%;border:2px solid #e8ecf3;background:#fff;font-size:25px;line-height:1;cursor:pointer;box-shadow:0 6px 18px rgba(15,23,42,.25);padding:0;transition:transform .15s;}' +
                 '#astra-go [data-b]:hover{transform:scale(1.1) rotate(-8deg);}' +
                 '#astra-go [data-m]{display:none;position:absolute;left:58px;bottom:0;width:300px;background:#fff;border:1px solid #e5e9f2;border-radius:16px;box-shadow:0 18px 44px rgba(15,23,42,.30);padding:12px;}' +
