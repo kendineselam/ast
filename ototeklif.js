@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         Astra Oto Teklif (numara listesiyle)
-// @version      7.5
+// @version      7.6
 // @description  Poliçe numaralarını yapıştırırsın; her biri için yenileme, İLERİ, Seç, SBM OTO, İLERİ x3, Sanal POS ve TEKLİF KAYIT adımlarını sırayla yapar. Poliçeyi kesmez, ödeme onaylamaz.
 // @match        https://astra.anadolusigorta.com.tr/*
 // @run-at       document_idle
@@ -803,13 +803,20 @@
         o.appendChild(q); document.body.appendChild(o);
     }
     // Panel sol üst köşede açılır; başlığından tutup sürüklenir, yeri hatırlanır
+    let pElle = null;
     function pKonumUygula() {
         if (!pPanel) return;
-        let k = null; try { k = JSON.parse(localStorage.getItem('otoPolKonum')); } catch (e) { /* geç */ }
-        const w = pPanel.offsetWidth || 250;
-        let x = k && typeof k.x === 'number' ? k.x : 8, y = k && typeof k.y === 'number' ? k.y : 8;
+        const w = pPanel.offsetWidth || 250, h = pPanel.offsetHeight || 200;
+        let x, y;
+        if (pElle) { x = pElle.x; y = pElle.y; }
+        else {
+            // varsayılan: Oto Poliçe düğmesinin hemen yanında, alt kenarı düğmeyle hizalı
+            const t = document.getElementById('oto-pol-tab'), r = t ? t.getBoundingClientRect() : null;
+            x = r ? r.right + 8 : 8;
+            y = r ? r.bottom - h : 8;
+        }
         x = Math.max(0, Math.min(x, window.innerWidth - Math.min(w, 120)));
-        y = Math.max(0, Math.min(y, window.innerHeight - 60));
+        y = Math.max(8, Math.min(y, window.innerHeight - 60));
         pPanel.style.left = x + 'px'; pPanel.style.top = y + 'px';
         pPanel.style.maxHeight = Math.max(160, window.innerHeight - y - 16) + 'px';
     }
@@ -825,7 +832,7 @@
             };
             const up = () => {
                 document.removeEventListener('mousemove', mv); document.removeEventListener('mouseup', up);
-                try { const r2 = pPanel.getBoundingClientRect(); localStorage.setItem('otoPolKonum', JSON.stringify({ x: Math.round(r2.left), y: Math.round(r2.top) })); } catch (e) { /* geç */ }
+                { const r2 = pPanel.getBoundingClientRect(); pElle = { x: Math.round(r2.left), y: Math.round(r2.top) }; }
                 pKonumUygula();
             };
             document.addEventListener('mousemove', mv); document.addEventListener('mouseup', up);
@@ -886,7 +893,7 @@
         if (!document.body) return;
         let t = document.getElementById('oto-pol-tab');
         if (!t) {
-            t = el('button', 'position:fixed;left:0;top:calc(60% + 58px);z-index:2147483645;padding:5px 8px;border:0;border-radius:0 8px 8px 0;background:#d97706;color:#fff;font:700 11px "Segoe UI",Arial,sans-serif;cursor:pointer;opacity:.9', '📄 Oto Poliçe');
+            t = el('button', 'position:fixed;left:0;top:calc(60% + 105px);z-index:2147483645;padding:5px 8px;border:0;border-radius:0 8px 8px 0;background:#d97706;color:#fff;font:700 11px "Segoe UI",Arial,sans-serif;cursor:pointer;opacity:.9', '📄 Oto Poliçe');
             t.type = 'button'; t.id = 'oto-pol-tab';
             t.onclick = () => { pAcik = !pAcik; pYenile(); };
             document.body.appendChild(t);
