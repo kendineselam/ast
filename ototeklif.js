@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         Astra Oto Teklif (numara listesiyle)
-// @version      6.9
+// @version      7.0
 // @description  Poliçe numaralarını yapıştırırsın; her biri için yenileme, İLERİ, Seç, SBM OTO, İLERİ x3, Sanal POS ve TEKLİF KAYIT adımlarını sırayla yapar. Poliçeyi kesmez, ödeme onaylamaz.
 // @match        https://astra.anadolusigorta.com.tr/*
 // @run-at       document_idle
@@ -628,6 +628,162 @@
         } finally { kosuyor = false; panelYenile(); }
     }
 
+    // ================= OTO POLİÇE (teklif no → ⚡ hızlı poliçelendir → İLERİ → ödeme → senin onayınla POLİÇELENDİR) =================
+    const PKEY = 'otoPolDurum';
+    let PD = (() => { try { return JSON.parse(localStorage.getItem(PKEY)) || null; } catch (e) { return null; } })() || { calis: false, liste: [], i: 0, sonuc: [], gunluk: [], sebep: '', basildi: '', yeni: false };
+    const pKaydet = () => { PD.ts = Date.now(); try { localStorage.setItem(PKEY, JSON.stringify(PD)); } catch (e) { /* geç */ } };
+    let pPanel = null, pAcik = false, pKosuyor = false, pSoruNo = '', pKarar = null;
+    function pAdim(m) {
+        const d = new Date(), z = n => String(n).padStart(2, '0');
+        (PD.gunluk = PD.gunluk || []).push(z(d.getHours()) + ':' + z(d.getMinutes()) + ':' + z(d.getSeconds()) + '  ' + m);
+        if (PD.gunluk.length > 30) PD.gunluk = PD.gunluk.slice(-30);
+        pKaydet(); pYenile();
+    }
+    const pDur = () => { if (!PD.calis) throw new Error('durduruldu'); };
+    async function pBul(sel, ms, ok) {
+        const t0 = Date.now();
+        while (Date.now() - t0 < ms) { pDur(); const e = document.querySelector(sel); if (e && (!ok || ok(e))) return e; await bekle(150); }
+        throw new Error('bulunamadı: ' + sel);
+    }
+    async function pIslem() {   // "İşleminiz yapılıyor" bitsin + jQuery istekleri bitsin
+        const gor = () => { const x = document.getElementById('divprogress'); return !!(x && gorunur(x)); };
+        let t0 = Date.now();
+        while (Date.now() - t0 < 1200 && !gor()) await bekle(100);
+        t0 = Date.now();
+        while (gor()) { pDur(); if (Date.now() - t0 > ADIM_MAX) throw new Error('"İşleminiz yapılıyor" kapanmadı'); await bekle(200); }
+        await jqBosta(300, 10000);
+    }
+    function pPencere() {   // görünen Astra penceresi (bootbox): metin + düğmeler
+        const m = Array.from(document.querySelectorAll('.bootbox.modal, .bootbox')).find(gorunur);
+        if (!m) return null;
+        const dugmeler = Array.from(m.querySelectorAll('.modal-footer button')).filter(gorunur);
+        return { metin: temiz((m.querySelector('.bootbox-body') || m).textContent), dugmeler };
+    }
+    const pOdeme = () => {
+        const t = id => { const e = document.getElementById(id); if (!e) return '?'; const o = e.options && e.options[e.selectedIndex]; return temiz(o ? o.textContent : e.value) || '?'; };
+        return t('select_as_afs_collectionmethod') + ' · ' + t('select_as_afs_paymentterm');
+    };
+    function pSor(no) {   // ekranda onay sorusu; Evet → true, Hayır → false
+        return new Promise(res => { pSoruNo = no; pKarar = v => { pSoruNo = ''; pKarar = null; pYenile(); res(v); }; pAcik = true; pYenile(); });
+    }
+    async function pNumara(no) {
+        pAdim('Numara: ' + no);
+        const g = await pBul('#inputPolicyNo', 30000, gorunur);
+        degerYaz(g, no); await bekle(500);
+        const sim = await pBul('#HizliPoliceButton a', 10000, gorunur);
+        await pIslem(); sim.click();
+        pAdim('⚡ Hızlı poliçelendire bastım');
+        const t0 = Date.now(); let son = 0, sonPencere = '';
+        while (true) {
+            pDur();
+            if (Date.now() - t0 > 90000) return { durum: 'ATLANDI', ac: 'Ödeme ekranı 90 sn içinde gelmedi' + (sonPencere ? ' · Astra: ' + sonPencere.slice(0, 160) : '') };
+            const w = pPencere();
+            if (w) {   // yalnız tek düğmeli bilgi penceresine (TAMAM) basılır; metni not edilir
+                sonPencere = w.metin;
+                if (w.dugmeler.length === 1) { pAdim('Astra penceresi: ' + w.metin.slice(0, 100)); w.dugmeler[0].click(); await bekle(900); continue; }
+                throw new Error('Astra soru penceresi açtı, sen karar ver: ' + w.metin.slice(0, 120));
+            }
+            const pol = document.getElementById('btn_Policelestir');
+            if (pol && gorunur(pol) && !pol.disabled) break;
+            if (Date.now() - son > 4000) {
+                for (const id of ['policyBenefitSubmitBtn', 'policyBenefitTeminatSubmitBtn', 'policyBenefitDetailSubmitBtn']) {
+                    const e = document.getElementById(id);
+                    if (e && gorunur(e) && !e.disabled) { await pIslem(); e.click(); son = Date.now(); pAdim('İLERİ basıldı'); await bekle(800); await pIslem(); break; }
+                }
+            }
+            await bekle(300);
+        }
+        await pIslem(); await bekle(1200);
+        const onay = await pSor(no);
+        if (!onay) return { durum: 'ATLANDI', ac: 'Poliçelendirmeyi onaylamadın (' + pOdeme() + ')' };
+        pDur();
+        const odeme = pOdeme();
+        const pol2 = document.getElementById('btn_Policelestir');
+        if (!pol2 || !gorunur(pol2) || pol2.disabled) throw new Error('POLİÇELENDİR düğmesi kayboldu, basmadım');
+        PD.basildi = no; pKaydet();   // sayfa değişirse aynı numaraya ikinci kez basılmasın
+        pol2.click();
+        pAdim('✅ POLİÇELENDİR\'e bastım (' + odeme + ')');
+        await bekle(8000);
+        const w2 = pPencere();
+        if (w2) { PD.calis = false; PD.basildi = ''; PD.sebep = 'Astra pencere açtı, ben basmadım: ' + w2.metin.slice(0, 160); pKaydet(); return { durum: 'POLİÇELENDİR BASILDI', ac: odeme + ' · Astra: ' + w2.metin.slice(0, 160) + ' (pencereye sen bak)' }; }
+        PD.basildi = '';
+        return { durum: 'POLİÇELENDİR BASILDI', ac: odeme + ' · sonucu kontrol et' };
+    }
+    async function pDongu() {
+        if (pKosuyor) return; pKosuyor = true;
+        try {
+            while (PD.calis && PD.i < PD.liste.length) {
+                const no = PD.liste[PD.i];
+                if (PD.basildi === no) { PD.sonuc.push({ no, durum: 'POLİÇELENDİR BASILDI', ac: 'Sayfa değişti, sonucu kontrol et' }); PD.basildi = ''; PD.i++; PD.yeni = true; pKaydet(); continue; }
+                if (!CREATE_RE.test(location.pathname)) { pAdim('Create sayfasını açıyorum'); await bekle(2000); if (PD.calis) location.href = CREATE_URL; return; }
+                if (PD.yeni) { PD.yeni = false; pKaydet(); }
+                let s;
+                try { s = await pNumara(no); }
+                catch (e) {
+                    if (!PD.calis) break;
+                    s = { no, durum: 'ATLANDI', ac: String(e && e.message || e).slice(0, 200) };
+                }
+                s.no = no; PD.sonuc.push(s); PD.i++; PD.yeni = true; pKaydet();
+                pAdim((s.durum === 'POLİÇELENDİR BASILDI' ? '✔ ' : '✖ ') + no + ' → ' + s.durum);
+                if (!PD.calis) break;
+                if (PD.i < PD.liste.length) { await bekle(3000); if (PD.calis) { location.href = CREATE_URL; return; } }
+            }
+            if (PD.calis && PD.i >= PD.liste.length) { PD.calis = false; PD.sebep = 'Bitti.'; pKaydet(); }
+        } finally { pKosuyor = false; pYenile(); }
+    }
+    function pBaslat(txt) {
+        if (D.calis) { PD.sebep = 'Oto Teklif çalışıyor, önce onu durdur.'; pYenile(); return; }
+        const liste = Array.from(new Set(String(txt || '').split(/[\s,;]+/).filter(x => /^\d{6,}$/.test(x))));
+        if (!liste.length) { PD.sebep = 'Geçerli teklif numarası bulamadım.'; pYenile(); return; }
+        PD = { calis: true, liste, i: 0, sonuc: [], gunluk: [], sebep: '', basildi: '', yeni: false, sahip: TAB };
+        pKaydet(); pAcik = true; pYenile(); pDongu();
+    }
+    function pDurdur() { PD.calis = false; PD.sebep = 'Durduruldu.'; pKaydet(); if (pKarar) pKarar(false); pYenile(); }
+    function pYenile() {
+        if (!pAcik && !PD.calis) { if (pPanel) { pPanel.remove(); pPanel = null; } return; }
+        if (!document.body) return;
+        if (!pPanel || !document.body.contains(pPanel)) {
+            pPanel = el('div', 'position:fixed;left:305px;bottom:125px;z-index:2147483646;width:300px;max-height:62vh;overflow:auto;background:#0f172a;color:#fff;border:2px solid #f59e0b;border-radius:12px;padding:9px 11px;font:12px/1.4 "Segoe UI",Arial,sans-serif');
+            pPanel.id = 'oto-pol-panel'; document.body.appendChild(pPanel);
+        }
+        const eskiKay = pPanel.scrollTop;
+        const eskiMetin = (pPanel.querySelector('textarea') || {}).value;
+        pPanel.textContent = '';
+        const bas = el('div', 'display:flex;justify-content:space-between;align-items:center;margin-bottom:4px');
+        bas.appendChild(el('div', 'font-weight:800;font-size:13px', '📄 Oto Poliçe'));
+        const kp = el('button', 'border:0;background:transparent;color:#94a3b8;font:700 14px Arial;cursor:pointer;padding:0 4px', '×'); kp.type = 'button';
+        kp.onclick = () => { if (PD.calis) { pAcik = false; if (pPanel) { pPanel.remove(); pPanel = null; } } else { pAcik = false; pYenile(); } };
+        bas.appendChild(kp); pPanel.appendChild(bas);
+        if (!PD.calis) {
+            const ta = el('textarea', 'width:100%;box-sizing:border-box;height:70px;border-radius:8px;border:1px solid #334155;background:#1e293b;color:#fff;padding:6px;font:12px Consolas,monospace'); ta.placeholder = 'Teklif numaralarını alt alta yapıştır'; ta.value = eskiMetin || '';
+            pPanel.appendChild(ta);
+            const bt = el('button', 'margin-top:6px;width:100%;padding:8px;border:0;border-radius:8px;background:#f59e0b;color:#111;font:800 13px "Segoe UI",Arial,sans-serif;cursor:pointer', '▶ Başlat (onayına kadar götürür)'); bt.type = 'button';
+            bt.onclick = () => pBaslat(ta.value); pPanel.appendChild(bt);
+            if (PD.sebep) pPanel.appendChild(el('div', 'margin-top:5px;color:#fcd34d', PD.sebep));
+        } else {
+            pPanel.appendChild(el('div', 'color:#cbd5e1', 'Sıra: ' + Math.min(PD.i + 1, PD.liste.length) + ' / ' + PD.liste.length + (PD.liste[PD.i] ? ' · ' + PD.liste[PD.i] : '')));
+            const db = el('button', 'margin:6px 0;width:100%;padding:7px;border:0;border-radius:8px;background:#b91c1c;color:#fff;font:800 12px "Segoe UI",Arial,sans-serif;cursor:pointer', '■ Durdur'); db.type = 'button'; db.onclick = pDurdur; pPanel.appendChild(db);
+        }
+        if (pSoruNo) {
+            const q = el('div', 'margin:8px 0;padding:9px;border:2px solid #fbbf24;border-radius:10px;background:#422006');
+            q.appendChild(el('div', 'font-weight:800;margin-bottom:4px', '⚠ Poliçelendireyim mi?'));
+            const m = el('div', 'margin-bottom:8px'); m.appendChild(document.createTextNode('Teklif ' + pSoruNo + ' ')); const sp = el('b', 'color:#fde68a', pOdeme()); sp.id = 'oto-pol-odeme'; m.appendChild(sp); m.appendChild(document.createTextNode(' olarak POLİÇELENDİRİLECEK.')); q.appendChild(m);
+            const sat = el('div', 'display:flex;gap:8px');
+            const ev = el('button', 'flex:1;padding:8px;border:0;border-radius:8px;background:#16a34a;color:#fff;font:800 13px "Segoe UI",Arial,sans-serif;cursor:pointer', 'Evet, poliçelendir'); ev.type = 'button'; ev.onclick = () => { if (pKarar) pKarar(true); };
+            const ha = el('button', 'flex:1;padding:8px;border:0;border-radius:8px;background:#475569;color:#fff;font:800 13px "Segoe UI",Arial,sans-serif;cursor:pointer', 'Hayır, atla'); ha.type = 'button'; ha.onclick = () => { if (pKarar) pKarar(false); };
+            sat.appendChild(ev); sat.appendChild(ha); q.appendChild(sat);
+            q.appendChild(el('div', 'margin-top:5px;color:#fcd34d;font-size:11px', 'Ödeme tipini/taksiti değiştireceksen şimdi sayfadan değiştir, yukarıdaki yazı güncellenir.'));
+            pPanel.appendChild(q);
+        }
+        if ((PD.gunluk || []).length) { const lg = el('div', 'margin-top:6px;color:#94a3b8;font-size:11px;white-space:pre-wrap'); lg.textContent = PD.gunluk.slice(-6).join('\n'); pPanel.appendChild(lg); }
+        if ((PD.sonuc || []).length) {
+            pPanel.appendChild(el('div', 'margin-top:6px;font-weight:700', 'Sonuçlar (yeni üstte)'));
+            PD.sonuc.slice().reverse().forEach(r => pPanel.appendChild(el('div', 'padding:3px 0;border-top:1px solid #1e293b;color:' + (r.durum === 'POLİÇELENDİR BASILDI' ? '#86efac' : '#fca5a5'), r.no + ' · ' + r.durum + (r.ac ? ' · ' + r.ac : ''))));
+        }
+        pPanel.scrollTop = eskiKay;
+    }
+    setInterval(() => { const e = document.getElementById('oto-pol-odeme'); if (e && pSoruNo) e.textContent = pOdeme(); }, 500);
+
     // ---------- panel ----------
     let P = null, tab = null, acik = false, gizli = false;
     function el(tag, css, txt) { const e = document.createElement(tag); if (css) e.style.cssText = css; if (txt != null) e.textContent = txt; return e; }
@@ -651,6 +807,8 @@
         bas.appendChild(el('div', 'font-weight:800;font-size:13px', '📋 Oto Teklif'));
         const kp = el('button', 'border:0;background:transparent;color:#94a3b8;font:700 14px Arial;cursor:pointer;padding:0 4px', '–'); kp.type = 'button'; kp.title = 'Küçült (çalışmayı durdurmaz)';
         kp.onclick = () => { acik = false; gizli = true; if (P) { P.remove(); P = null; } }; bas.appendChild(kp);
+        const pb = el('button', 'border:0;border-radius:7px;background:#f59e0b;color:#111;font:800 11px "Segoe UI",Arial,sans-serif;cursor:pointer;padding:3px 7px;margin-right:4px', '📄 Oto Poliçe'); pb.type = 'button'; pb.id = 'oto-pol-ac';
+        pb.onclick = () => { pAcik = !pAcik; pYenile(); }; bas.insertBefore(pb, kp);
         P.appendChild(bas);
         const calisiyor = !!D.calis;
         const kSat = el('div', 'margin:2px 0 6px;display:flex;gap:5px;align-items:center;flex-wrap:wrap;color:#cbd5e1;font-size:11px');
@@ -775,6 +933,10 @@
             try { const st = JSON.parse(e.newValue); if (st && st.sahip && st.sahip !== TAB) devret(); } catch (x) { /* geç */ }
         });
         setInterval(yedekKontrol, 5000);
+        if (PD.calis) {   // Oto Poliçe yarıda kaldıysa: taze ise kaldığı yerden, eskiyse dur
+            if (Date.now() - (PD.ts || 0) < 3 * 60 * 1000 && !D.calis) { pAcik = true; pYenile(); pDongu(); }
+            else { PD.calis = false; PD.sebep = 'Yarıda kalmıştı, durdu.'; pKaydet(); }
+        }
         if (D.calis && D.sahip && D.sahip !== TAB) { acik = true; panelYenile(); return; }   // başka sekme çalıştırıyor: bu sekme karışmaz
         if (D.calis) { D.sahip = TAB; kaydet(); beatYaz(); acik = true; panelYenile(); dongu(); } else panelYenile();
     }
