@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         Astra Oto Teklif (numara listesiyle)
-// @version      7.2
+// @version      7.3
 // @description  Poliçe numaralarını yapıştırırsın; her biri için yenileme, İLERİ, Seç, SBM OTO, İLERİ x3, Sanal POS ve TEKLİF KAYIT adımlarını sırayla yapar. Poliçeyi kesmez, ödeme onaylamaz.
 // @match        https://astra.anadolusigorta.com.tr/*
 // @run-at       document_idle
@@ -680,7 +680,7 @@
     }
     async function pOdemeAyarla() {
         const nakit = PD.odeme === 'nakit';
-        pAdim((nakit ? 'Nakit' : 'Sanal POS') + ' seçiyorum…');
+        pAdim('4) Ödeme ekranı geldi, ' + (nakit ? 'Nakit' : 'Sanal POS') + ' + 1 Taksit seçiyorum');
         await pSelSec('select_as_afs_collectionmethod', nakit ? /nakit/i : /sanal\s*pos/i, nakit ? 'Nakit' : 'Sanal POS');
         await pSelSec('select_as_afs_paymentterm', /^\s*1\s*taksit/i, '1 Taksit');
         await bekle(500); pDur();
@@ -704,12 +704,12 @@
         });
     }
     async function pNumara(no) {
-        pAdim('Numara: ' + no);
+        pAdim('1) Numara geldi: ' + no);
         const g = await pBul('#inputPolicyNo', 30000, gorunur);
         degerYaz(g, no); await bekle(500);
         const sim = await pBul('#HizliPoliceButton a', 10000, gorunur);
         await pIslem(); sim.click();
-        pAdim('⚡ Hızlı poliçelendire bastım');
+        pAdim('2) ⚡ Hızlı poliçelendire bastım');
         const t0 = Date.now(); let son = 0, sonPencere = '';
         while (true) {
             pDur();
@@ -725,13 +725,14 @@
             if (Date.now() - son > 4000) {
                 for (const id of ['policyBenefitSubmitBtn', 'policyBenefitTeminatSubmitBtn', 'policyBenefitDetailSubmitBtn']) {
                     const e = document.getElementById(id);
-                    if (e && gorunur(e) && !e.disabled) { await pIslem(); e.click(); son = Date.now(); pAdim('İLERİ basıldı'); await bekle(800); await pIslem(); break; }
+                    if (e && gorunur(e) && !e.disabled) { await pIslem(); e.click(); son = Date.now(); pAdim('3) İLERİ\'ye bastım'); await bekle(800); await pIslem(); break; }
                 }
             }
             await bekle(300);
         }
         await pIslem(); await bekle(1200);
         await pOdemeAyarla();
+        pAdim('5) Senin onayını bekliyorum (' + pOdeme() + ')');
         const onay = await pSor(no);
         if (!onay) return { durum: 'ATLANDI', ac: 'Poliçelendirmeyi onaylamadın (' + pOdeme() + ')' };
         pDur();
@@ -740,7 +741,7 @@
         if (!pol2 || !gorunur(pol2) || pol2.disabled) throw new Error('POLİÇELENDİR düğmesi kayboldu, basmadım');
         PD.basildi = no; pKaydet();   // sayfa değişirse aynı numaraya ikinci kez basılmasın
         pol2.click();
-        pAdim('✅ POLİÇELENDİR\'e bastım (' + odeme + ')');
+        pAdim('6) ✅ POLİÇELENDİR\'e bastım (' + odeme + ')');
         await bekle(8000);
         const w2 = pPencere();
         if (w2) { PD.calis = false; PD.basildi = ''; PD.sebep = 'Astra pencere açtı, ben basmadım: ' + w2.metin.slice(0, 160); pKaydet(); return { durum: 'POLİÇELENDİR BASILDI', ac: odeme + ' · Astra: ' + w2.metin.slice(0, 160) + ' (pencereye sen bak)' }; }
@@ -776,7 +777,7 @@
         const tip = await pTipSor();
         if (!tip) return;
         PD = { calis: true, liste, i: 0, sonuc: [], gunluk: [], sebep: '', basildi: '', yeni: false, sahip: TAB, odeme: tip };
-        pKaydet(); pAcik = true; pYenile(); pDongu();
+        pKaydet(); pAcik = true; acik = false; gizli = true; panelYenile(); pYenile(); pDongu();
     }
     function pDurdur() { PD.calis = false; PD.sebep = 'Durduruldu.'; pKaydet(); if (pKarar) pKarar(false); pYenile(); }
     // Onay sorusu: ekranın tam ortasında (arka plan tıklanabilir kalır, ödeme tipini değiştirebilirsin)
@@ -806,9 +807,15 @@
         if (!pAcik && !PD.calis) { if (pPanel) { pPanel.remove(); pPanel = null; } return; }
         if (!document.body) return;
         if (!pPanel || !document.body.contains(pPanel)) {
-            pPanel = el('div', 'position:fixed;left:305px;bottom:125px;z-index:2147483646;width:300px;max-height:62vh;overflow:auto;background:#0f172a;color:#fff;border:2px solid #f59e0b;border-radius:12px;padding:9px 11px;font:12px/1.4 "Segoe UI",Arial,sans-serif');
+            pPanel = el('div', 'position:fixed;left:8px;top:300px;z-index:2147483646;width:242px;box-sizing:border-box;overflow:auto;background:#0f172a;color:#fff;border:2px solid #f59e0b;border-radius:12px;padding:9px 11px;font:12px/1.4 "Segoe UI",Arial,sans-serif');
             pPanel.id = 'oto-pol-panel'; document.body.appendChild(pPanel);
         }
+        try {   // sol menünün altındaki boş yere yerleş
+            const sm = document.querySelector('.sidebar-menu, ul.sidebar-menu, .main-sidebar .sidebar, aside .sidebar');
+            let top = 300; if (sm) { const r = sm.getBoundingClientRect(); if (r.width && r.bottom > 60) top = Math.round(r.bottom + 12); }
+            top = Math.max(120, Math.min(top, window.innerHeight - 220));
+            pPanel.style.top = top + 'px'; pPanel.style.maxHeight = (window.innerHeight - top - 64) + 'px';
+        } catch (e) { /* varsayılan */ }
         const eskiKay = pPanel.scrollTop;
         const eskiMetin = (pPanel.querySelector('textarea') || {}).value;
         pPanel.textContent = '';
@@ -825,10 +832,12 @@
             if (PD.sebep) pPanel.appendChild(el('div', 'margin-top:5px;color:#fcd34d', PD.sebep));
         } else {
             pPanel.appendChild(el('div', 'color:#cbd5e1', (PD.odeme === 'nakit' ? 'Nakit 1' : 'Sanal POS 1') + ' · Sıra: ' + Math.min(PD.i + 1, PD.liste.length) + ' / ' + PD.liste.length + (PD.liste[PD.i] ? ' · ' + PD.liste[PD.i] : '')));
+            const son = (PD.gunluk || [])[PD.gunluk.length - 1] || '';
+            pPanel.appendChild(el('div', 'margin:6px 0 2px;padding:7px 8px;border-radius:8px;background:#1e293b;color:#fde68a;font-weight:700', '▶ ' + (son.replace(/^\d\d:\d\d:\d\d\s+/, '') || 'Başlıyor…')));
             const db = el('button', 'margin:6px 0;width:100%;padding:7px;border:0;border-radius:8px;background:#b91c1c;color:#fff;font:800 12px "Segoe UI",Arial,sans-serif;cursor:pointer', '■ Durdur'); db.type = 'button'; db.onclick = pDurdur; pPanel.appendChild(db);
         }
         pSoruKutusu();
-        if ((PD.gunluk || []).length) { const lg = el('div', 'margin-top:6px;color:#94a3b8;font-size:11px;white-space:pre-wrap'); lg.textContent = PD.gunluk.slice(-6).join('\n'); pPanel.appendChild(lg); }
+        if ((PD.gunluk || []).length) { const lg = el('div', 'margin-top:6px;color:#94a3b8;font-size:11px;white-space:pre-wrap'); lg.textContent = PD.gunluk.slice(-10).join('\n'); pPanel.appendChild(lg); }
         if ((PD.sonuc || []).length) {
             pPanel.appendChild(el('div', 'margin-top:6px;font-weight:700', 'Sonuçlar (yeni üstte)'));
             PD.sonuc.slice().reverse().forEach(r => pPanel.appendChild(el('div', 'padding:3px 0;border-top:1px solid #1e293b;color:' + (r.durum === 'POLİÇELENDİR BASILDI' ? '#86efac' : '#fca5a5'), r.no + ' · ' + r.durum + (r.ac ? ' · ' + r.ac : ''))));
