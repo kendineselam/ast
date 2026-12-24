@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         Astra Oto Teklif (numara listesiyle)
-// @version      7.0
+// @version      7.1
 // @description  Poliçe numaralarını yapıştırırsın; her biri için yenileme, İLERİ, Seç, SBM OTO, İLERİ x3, Sanal POS ve TEKLİF KAYIT adımlarını sırayla yapar. Poliçeyi kesmez, ödeme onaylamaz.
 // @match        https://astra.anadolusigorta.com.tr/*
 // @run-at       document_idle
@@ -739,7 +739,30 @@
         pKaydet(); pAcik = true; pYenile(); pDongu();
     }
     function pDurdur() { PD.calis = false; PD.sebep = 'Durduruldu.'; pKaydet(); if (pKarar) pKarar(false); pYenile(); }
+    // Onay sorusu: ekranın tam ortasında (arka plan tıklanabilir kalır, ödeme tipini değiştirebilirsin)
+    function pSoruKutusu() {
+        let o = document.getElementById('oto-pol-soru');
+        if (!pSoruNo) { if (o) o.remove(); return; }
+        if (!document.body) return;
+        if (o) return;   // zaten açık: yazı aralıklı güncellenir, düğmeler yeniden kurulmaz
+        o = el('div', 'position:fixed;inset:0;z-index:2147483647;display:flex;align-items:center;justify-content:center;background:rgba(15,23,42,.35);pointer-events:none');
+        o.id = 'oto-pol-soru';
+        const q = el('div', 'pointer-events:auto;width:min(440px,90vw);padding:20px 22px;border:3px solid #fbbf24;border-radius:16px;background:#1c1917;color:#fff;box-shadow:0 10px 40px rgba(0,0,0,.6);font:15px/1.5 "Segoe UI",Arial,sans-serif;text-align:center');
+        q.appendChild(el('div', 'font-weight:800;font-size:18px;margin-bottom:8px;color:#fde68a', '⚠ Poliçe kesilsin mi?'));
+        const m = el('div', 'margin-bottom:14px');
+        const sp = el('b', 'color:#fde68a;font-size:17px', pOdeme()); sp.id = 'oto-pol-odeme';
+        m.appendChild(sp); m.appendChild(document.createTextNode(' seçildi.')); m.appendChild(document.createElement('br'));
+        m.appendChild(document.createTextNode('Teklif ' + pSoruNo + ' POLİÇELENDİRİLECEK.'));
+        q.appendChild(m);
+        const sat = el('div', 'display:flex;gap:12px');
+        const ev = el('button', 'flex:1;padding:12px;border:0;border-radius:10px;background:#16a34a;color:#fff;font:800 15px "Segoe UI",Arial,sans-serif;cursor:pointer', 'Evet, kes'); ev.type = 'button'; ev.onclick = () => { if (pKarar) pKarar(true); };
+        const ha = el('button', 'flex:1;padding:12px;border:0;border-radius:10px;background:#475569;color:#fff;font:800 15px "Segoe UI",Arial,sans-serif;cursor:pointer', 'Hayır, atla'); ha.type = 'button'; ha.onclick = () => { if (pKarar) pKarar(false); };
+        sat.appendChild(ev); sat.appendChild(ha); q.appendChild(sat);
+        q.appendChild(el('div', 'margin-top:10px;color:#fcd34d;font-size:12px', 'Ödeme tipini/taksiti değiştireceksen şimdi sayfadan değiştir, yazı güncellenir.'));
+        o.appendChild(q); document.body.appendChild(o);
+    }
     function pYenile() {
+        pSoruKutusu();
         if (!pAcik && !PD.calis) { if (pPanel) { pPanel.remove(); pPanel = null; } return; }
         if (!document.body) return;
         if (!pPanel || !document.body.contains(pPanel)) {
@@ -764,17 +787,7 @@
             pPanel.appendChild(el('div', 'color:#cbd5e1', 'Sıra: ' + Math.min(PD.i + 1, PD.liste.length) + ' / ' + PD.liste.length + (PD.liste[PD.i] ? ' · ' + PD.liste[PD.i] : '')));
             const db = el('button', 'margin:6px 0;width:100%;padding:7px;border:0;border-radius:8px;background:#b91c1c;color:#fff;font:800 12px "Segoe UI",Arial,sans-serif;cursor:pointer', '■ Durdur'); db.type = 'button'; db.onclick = pDurdur; pPanel.appendChild(db);
         }
-        if (pSoruNo) {
-            const q = el('div', 'margin:8px 0;padding:9px;border:2px solid #fbbf24;border-radius:10px;background:#422006');
-            q.appendChild(el('div', 'font-weight:800;margin-bottom:4px', '⚠ Poliçelendireyim mi?'));
-            const m = el('div', 'margin-bottom:8px'); m.appendChild(document.createTextNode('Teklif ' + pSoruNo + ' ')); const sp = el('b', 'color:#fde68a', pOdeme()); sp.id = 'oto-pol-odeme'; m.appendChild(sp); m.appendChild(document.createTextNode(' olarak POLİÇELENDİRİLECEK.')); q.appendChild(m);
-            const sat = el('div', 'display:flex;gap:8px');
-            const ev = el('button', 'flex:1;padding:8px;border:0;border-radius:8px;background:#16a34a;color:#fff;font:800 13px "Segoe UI",Arial,sans-serif;cursor:pointer', 'Evet, poliçelendir'); ev.type = 'button'; ev.onclick = () => { if (pKarar) pKarar(true); };
-            const ha = el('button', 'flex:1;padding:8px;border:0;border-radius:8px;background:#475569;color:#fff;font:800 13px "Segoe UI",Arial,sans-serif;cursor:pointer', 'Hayır, atla'); ha.type = 'button'; ha.onclick = () => { if (pKarar) pKarar(false); };
-            sat.appendChild(ev); sat.appendChild(ha); q.appendChild(sat);
-            q.appendChild(el('div', 'margin-top:5px;color:#fcd34d;font-size:11px', 'Ödeme tipini/taksiti değiştireceksen şimdi sayfadan değiştir, yukarıdaki yazı güncellenir.'));
-            pPanel.appendChild(q);
-        }
+        pSoruKutusu();
         if ((PD.gunluk || []).length) { const lg = el('div', 'margin-top:6px;color:#94a3b8;font-size:11px;white-space:pre-wrap'); lg.textContent = PD.gunluk.slice(-6).join('\n'); pPanel.appendChild(lg); }
         if ((PD.sonuc || []).length) {
             pPanel.appendChild(el('div', 'margin-top:6px;font-weight:700', 'Sonuçlar (yeni üstte)'));
