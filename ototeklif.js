@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         Astra Oto Teklif (numara listesiyle)
-// @version      7.3
+// @version      7.4
 // @description  Poliçe numaralarını yapıştırırsın; her biri için yenileme, İLERİ, Seç, SBM OTO, İLERİ x3, Sanal POS ve TEKLİF KAYIT adımlarını sırayla yapar. Poliçeyi kesmez, ödeme onaylamaz.
 // @match        https://astra.anadolusigorta.com.tr/*
 // @run-at       document_idle
@@ -802,20 +802,44 @@
         q.appendChild(el('div', 'margin-top:10px;color:#fcd34d;font-size:12px', 'Ödeme tipini/taksiti değiştireceksen şimdi sayfadan değiştir, yazı güncellenir.'));
         o.appendChild(q); document.body.appendChild(o);
     }
+    // Panel sol üst köşede açılır; başlığından tutup sürüklenir, yeri hatırlanır
+    function pKonumUygula() {
+        if (!pPanel) return;
+        let k = null; try { k = JSON.parse(localStorage.getItem('otoPolKonum')); } catch (e) { /* geç */ }
+        const w = pPanel.offsetWidth || 250;
+        let x = k && typeof k.x === 'number' ? k.x : 8, y = k && typeof k.y === 'number' ? k.y : 8;
+        x = Math.max(0, Math.min(x, window.innerWidth - Math.min(w, 120)));
+        y = Math.max(0, Math.min(y, window.innerHeight - 60));
+        pPanel.style.left = x + 'px'; pPanel.style.top = y + 'px';
+        pPanel.style.maxHeight = Math.max(160, window.innerHeight - y - 16) + 'px';
+    }
+    function pSurukle(tutamac) {
+        tutamac.style.cursor = 'move'; tutamac.title = 'Sürükleyerek taşı';
+        tutamac.addEventListener('mousedown', ev => {
+            if (ev.button !== 0 || ev.target.tagName === 'BUTTON') return;
+            ev.preventDefault();
+            const r = pPanel.getBoundingClientRect(), dx = ev.clientX - r.left, dy = ev.clientY - r.top;
+            const mv = e => {
+                const x = Math.max(0, Math.min(e.clientX - dx, window.innerWidth - 60)), y = Math.max(0, Math.min(e.clientY - dy, window.innerHeight - 40));
+                pPanel.style.left = x + 'px'; pPanel.style.top = y + 'px';
+            };
+            const up = () => {
+                document.removeEventListener('mousemove', mv); document.removeEventListener('mouseup', up);
+                try { const r2 = pPanel.getBoundingClientRect(); localStorage.setItem('otoPolKonum', JSON.stringify({ x: Math.round(r2.left), y: Math.round(r2.top) })); } catch (e) { /* geç */ }
+                pKonumUygula();
+            };
+            document.addEventListener('mousemove', mv); document.addEventListener('mouseup', up);
+        });
+    }
     function pYenile() {
         pSoruKutusu();
         if (!pAcik && !PD.calis) { if (pPanel) { pPanel.remove(); pPanel = null; } return; }
         if (!document.body) return;
         if (!pPanel || !document.body.contains(pPanel)) {
-            pPanel = el('div', 'position:fixed;left:8px;top:300px;z-index:2147483646;width:242px;box-sizing:border-box;overflow:auto;background:#0f172a;color:#fff;border:2px solid #f59e0b;border-radius:12px;padding:9px 11px;font:12px/1.4 "Segoe UI",Arial,sans-serif');
+            pPanel = el('div', 'position:fixed;left:8px;top:8px;z-index:2147483646;width:250px;box-sizing:border-box;overflow:auto;background:#0f172a;color:#fff;border:2px solid #f59e0b;border-radius:12px;padding:9px 11px;font:12px/1.4 "Segoe UI",Arial,sans-serif');
             pPanel.id = 'oto-pol-panel'; document.body.appendChild(pPanel);
         }
-        try {   // sol menünün altındaki boş yere yerleş
-            const sm = document.querySelector('.sidebar-menu, ul.sidebar-menu, .main-sidebar .sidebar, aside .sidebar');
-            let top = 300; if (sm) { const r = sm.getBoundingClientRect(); if (r.width && r.bottom > 60) top = Math.round(r.bottom + 12); }
-            top = Math.max(120, Math.min(top, window.innerHeight - 220));
-            pPanel.style.top = top + 'px'; pPanel.style.maxHeight = (window.innerHeight - top - 64) + 'px';
-        } catch (e) { /* varsayılan */ }
+        pKonumUygula();
         const eskiKay = pPanel.scrollTop;
         const eskiMetin = (pPanel.querySelector('textarea') || {}).value;
         pPanel.textContent = '';
@@ -823,7 +847,7 @@
         bas.appendChild(el('div', 'font-weight:800;font-size:13px', '📄 Oto Poliçe'));
         const kp = el('button', 'border:0;background:transparent;color:#94a3b8;font:700 14px Arial;cursor:pointer;padding:0 4px', '×'); kp.type = 'button';
         kp.onclick = () => { if (PD.calis) { pAcik = false; if (pPanel) { pPanel.remove(); pPanel = null; } } else { pAcik = false; pYenile(); } };
-        bas.appendChild(kp); pPanel.appendChild(bas);
+        bas.appendChild(kp); pPanel.appendChild(bas); pSurukle(bas);
         if (!PD.calis) {
             const ta = el('textarea', 'width:100%;box-sizing:border-box;height:70px;border-radius:8px;border:1px solid #334155;background:#1e293b;color:#fff;padding:6px;font:12px Consolas,monospace'); ta.placeholder = 'Teklif numaralarını alt alta yapıştır'; ta.value = eskiMetin || '';
             pPanel.appendChild(ta);
