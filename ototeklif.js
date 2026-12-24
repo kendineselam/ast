@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         Astra Oto Teklif (numara listesiyle)
-// @version      7.6
+// @version      7.8
 // @description  Poliçe numaralarını yapıştırırsın; her biri için yenileme, İLERİ, Seç, SBM OTO, İLERİ x3, Sanal POS ve TEKLİF KAYIT adımlarını sırayla yapar. Poliçeyi kesmez, ödeme onaylamaz.
 // @match        https://astra.anadolusigorta.com.tr/*
 // @run-at       document_idle
@@ -806,19 +806,19 @@
     let pElle = null;
     function pKonumUygula() {
         if (!pPanel) return;
+        pPanel.style.maxHeight = (window.innerHeight - 16) + 'px';
         const w = pPanel.offsetWidth || 250, h = pPanel.offsetHeight || 200;
         let x, y;
         if (pElle) { x = pElle.x; y = pElle.y; }
         else {
-            // varsayılan: Oto Poliçe düğmesinin hemen yanında, alt kenarı düğmeyle hizalı
+            // varsayılan: Oto Poliçe düğmesinin yanında, alt kenarı düğmeyle hizalı; ekrana sığmazsa yukarı kayar
             const t = document.getElementById('oto-pol-tab'), r = t ? t.getBoundingClientRect() : null;
             x = r ? r.right + 8 : 8;
             y = r ? r.bottom - h : 8;
         }
         x = Math.max(0, Math.min(x, window.innerWidth - Math.min(w, 120)));
-        y = Math.max(8, Math.min(y, window.innerHeight - 60));
+        y = Math.max(8, Math.min(y, window.innerHeight - h - 8));
         pPanel.style.left = x + 'px'; pPanel.style.top = y + 'px';
-        pPanel.style.maxHeight = Math.max(160, window.innerHeight - y - 16) + 'px';
     }
     function pSurukle(tutamac) {
         tutamac.style.cursor = 'move'; tutamac.title = 'Sürükleyerek taşı';
@@ -860,6 +860,9 @@
             pPanel.appendChild(ta);
             const bt = el('button', 'margin-top:6px;width:100%;padding:8px;border:0;border-radius:8px;background:#f59e0b;color:#111;font:800 13px "Segoe UI",Arial,sans-serif;cursor:pointer', '▶ Başlat (onayına kadar götürür)'); bt.type = 'button';
             bt.onclick = () => pBaslat(ta.value); pPanel.appendChild(bt);
+            const sf = el('button', 'margin-top:6px;width:100%;padding:6px;border:0;border-radius:8px;background:#475569;color:#fff;font:700 12px "Segoe UI",Arial,sans-serif;cursor:pointer', '🗑 Sıfırla (listeyi ve kayıtları temizle)'); sf.type = 'button';
+            sf.onclick = () => { PD = { calis: false, liste: [], i: 0, sonuc: [], gunluk: [], sebep: '', basildi: '', yeni: false, sahip: TAB, odeme: '' }; pKaydet(); ta.value = ''; pYenile(); };
+            pPanel.appendChild(sf);
             if (PD.sebep) pPanel.appendChild(el('div', 'margin-top:5px;color:#fcd34d', PD.sebep));
         } else {
             pPanel.appendChild(el('div', 'color:#cbd5e1', (PD.odeme === 'nakit' ? 'Nakit 1' : 'Sanal POS 1') + ' · Sıra: ' + Math.min(PD.i + 1, PD.liste.length) + ' / ' + PD.liste.length + (PD.liste[PD.i] ? ' · ' + PD.liste[PD.i] : '')));
@@ -873,6 +876,7 @@
             pPanel.appendChild(el('div', 'margin-top:6px;font-weight:700', 'Sonuçlar (yeni üstte)'));
             PD.sonuc.slice().reverse().forEach(r => pPanel.appendChild(el('div', 'padding:3px 0;border-top:1px solid #1e293b;color:' + (r.durum === 'POLİÇELENDİR BASILDI' ? '#86efac' : '#fca5a5'), r.no + ' · ' + r.durum + (r.ac ? ' · ' + r.ac : ''))));
         }
+        pKonumUygula();   // içerik kurulduktan sonra boyuna göre yeniden yerleştir
         pPanel.scrollTop = eskiKay;
     }
     setInterval(() => { const e = document.getElementById('oto-pol-odeme'); if (e && pSoruNo) e.textContent = pOdeme(); }, 500);
