@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         WhatsApp Özetle (Doktor Bilgi Okuyucu köprüsü)
 // @namespace    http://tampermonkey.net/
-// @version      6.2
+// @version      6.3
 // @description  WhatsApp Web: PDF / resim mesajına sağ tık > "Özetle". Doktor Bilgi Okuyucu gömülü; arka planda otomatik açılır, özet WhatsApp'ın içinde çıkar.
 // @author       Yasinjo Remix
 // @match        https://web.whatsapp.com/*
@@ -1514,7 +1514,7 @@
                 if (!document.body || document.getElementById('belge-ozet-btn') || !pdfSayfasi()) return;
                 const b = document.createElement('button');
                 b.id = 'belge-ozet-btn'; b.type = 'button'; b.textContent = '📋 Özetle';
-                b.style.cssText = 'position:fixed;right:22px;bottom:22px;z-index:2147483600;padding:11px 18px;border:0;border-radius:999px;background:#128c7e;color:#fff;font:800 14px "Segoe UI",Arial,sans-serif;cursor:pointer;box-shadow:0 6px 18px rgba(0,0,0,.45)';
+                b.style.cssText = 'position:fixed;left:18px;top:78px;z-index:2147483600;padding:11px 18px;border:0;border-radius:999px;background:#128c7e;color:#fff;font:800 14px "Segoe UI",Arial,sans-serif;cursor:pointer;box-shadow:0 6px 18px rgba(0,0,0,.45)';
                 b.addEventListener('click', e => { e.preventDefault(); e.stopPropagation(); belgeOzetle(); });
                 document.body.appendChild(b);
             };

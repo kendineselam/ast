@@ -1,9 +1,10 @@
 // ==UserScript==
 // @name         Astra Oto İlerlet (Özetle sonrası)
-// @version      1.8
+// @version      1.9
 // @description  Doktor özeti gelince panel sorar: TC + TIBBİ/HEKİM. "Evet" dersen Astra'da ürünü (275) seçer, TC'yi yazar, EKLE, İLERİ, TIBBİ/HEKİM ve DOLDUR'a basar. Alanlar dolunca onay sorar: SBM OTO, İLERİ x3, Sanal POS, 1 Taksit, TEKLİF KAYIT. Poliçeyi kesmez, ödeme yapmaz. "Hayır" dersen hiçbir şeye dokunmaz.
 // @match        https://astra.anadolusigorta.com.tr/*
 // @match        https://web.whatsapp.com/*
+// @match        https://document.anadolusigorta.com.tr/*
 // @run-at       document_idle
 // @grant        none
 // ==/UserScript==
@@ -12,7 +13,7 @@
     'use strict';
     if (window.__otoIlerle) return;
     window.__otoIlerle = 1;
-    const WA = location.hostname === 'web.whatsapp.com';
+    const WA = location.hostname === 'web.whatsapp.com' || location.hostname === 'document.anadolusigorta.com.tr';   // soru bu sayfada sorulur, iş Astra'da yapılır
 
     const CREATE_RE = /\/WebInsurance\.Live\/Production\/Create/i;
     const CREATE_URL = '/WebInsurance.Live/Production/Create';

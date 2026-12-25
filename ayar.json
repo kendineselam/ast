@@ -88,7 +88,8 @@
       "ad": "Astra Oto İlerlet (Özetle sonrası)",
       "matches": [
         "https://astra.anadolusigorta.com.tr/*",
-        "https://web.whatsapp.com/*"
+        "https://web.whatsapp.com/*",
+        "https://document.anadolusigorta.com.tr/*"
       ],
       "world": "MAIN",
       "runAt": "document_idle",
