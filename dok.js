@@ -1,11 +1,12 @@
 // ==UserScript==
 // @name         WhatsApp Özetle (Doktor Bilgi Okuyucu köprüsü)
 // @namespace    http://tampermonkey.net/
-// @version      6.1
+// @version      6.2
 // @description  WhatsApp Web: PDF / resim mesajına sağ tık > "Özetle". Doktor Bilgi Okuyucu gömülü; arka planda otomatik açılır, özet WhatsApp'ın içinde çıkar.
 // @author       Yasinjo Remix
 // @match        https://web.whatsapp.com/*
 // @match        https://example.com/*
+// @match        https://document.anadolusigorta.com.tr/*
 // @require      https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js
 // @require      https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js
 // @require      https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js
@@ -534,7 +535,17 @@
     // Anadolu "Tıbbi Kötü Uygulama" poliçesi (RİSK BİLGİLERİ): Diploma No / Mezuniyet Yılı / Tescil Tarihi / Tescil No aynı satırda yan yana durur
     function policeApply(E, doc, text, res) {
         const f = dbbF(text);
-        if (f.indexOf('RISK BILGILERI') < 0 || f.indexOf('DIPLOMA NO') < 0) return false;
+        if (f.indexOf('RISK BILGILERI') < 0 || f.indexOf('DIPLOMA NO') < 0) {
+            // Poliçe EKİ sayfası: risk bilgisi yoksa yalnız "Adı Soyadı/Unvanı" okunur
+            const mm = /AD[İIiı]\s*SOYAD[İIiı]\s*\/\s*UNVAN[İIiı]\s*:\s*([^\n]+)/i.exec(text);
+            if (!mm || f.indexOf('POLICE') < 0) return false;
+            const w0 = trUp(mm[1].replace(/\s+/g, ' ').trim()).split(' ').filter(Boolean);
+            if (w0.length < 2) return false;
+            ['ad', 'soyad', 'adsoyad', 'tc'].forEach(x => { delete res.person[x]; });
+            res.person.ad = [tescilCand(doc, w0.slice(0, -1).join(' '), true)];
+            res.person.soyad = [tescilCand(doc, w0[w0.length - 1], true)];
+            return true;
+        }
         const i0 = text.search(/R[İIiı]SK\s+B[İIiı]LG[İIiı]LER[İIiı]/i);
         const blk = (i0 >= 0 ? text.slice(i0) : text).split(/PR[İIiı]M\s+B[İIiı]LG[İIiı]LER[İIiı]/i)[0].replace(/[ \t]+/g, ' ');
         const g = re => { const m = re.exec(blk); return m ? m[1].trim() : ''; };
@@ -687,7 +698,7 @@
     try { W.addEventListener('astra-oto-evet', e => { const x = e.detail || {}; if (x.tc) { try { GM_setValue('astraOtoPlan', JSON.stringify({ tc: String(x.tc), tur: String(x.tur || ''), uz: String(x.uz || ''), ts: Date.now() })); } catch (er) {} } }); } catch (e) {}
 
     if (location.hostname === 'example.com') { if (location.hash === TOOL_HASH) toolSide(); }
-    else if (location.hostname === 'web.whatsapp.com') waSide();
+    else if (location.hostname === 'web.whatsapp.com' || location.hostname === 'document.anadolusigorta.com.tr') waSide();
 
     // ======================================================================
     // 2) DOKTOR BİLGİ OKUYUCU SAYFASI TARAFI
@@ -1461,6 +1472,54 @@
         window.addEventListener('keydown', e => {
             if (e.key === 'Escape' && panel && panel.style.display !== 'none' && !document.getElementById('wa-fix-confirm') && !document.getElementById('wa-pdf-viewer') ) { /* panel açıkken Esc paneli kapatmaz: kasıtlı */ }
         }, true);
+
+        // ---------- Anadolu belge sayfası (müşterinin eski poliçe PDF'i): yüzen "Özetle" düğmesi ----------
+        if (location.hostname === 'document.anadolusigorta.com.tr') {
+            const pdfSayfasi = () => document.contentType === 'application/pdf' || /\.pdf(\?|#|$)/i.test(location.href) || !!document.querySelector('embed[type="application/pdf"]');
+            async function belgeOzetle() {
+                if (busy) { openPanel(); setStatus('Zaten bir özet hazırlanıyor, bekle…', '#f2c94c'); return; }
+                openPanel();
+                bodyEl.textContent = '';
+                setFoot([btn('İptal', '#c0392b', () => { cur = null; busy = false; setStatus('İptal edildi.'); })]);
+                busy = true;
+                setStatus('PDF alınıyor…');
+                let f = null;
+                try {
+                    const r = await fetch(location.href, { credentials: 'include' });
+                    if (!r.ok) throw new Error('HTTP ' + r.status);
+                    const blob = await r.blob();
+                    let ad = 'police.pdf';
+                    try { ad = decodeURIComponent((location.pathname.split('/').pop() || ad)); } catch (e) { /* geç */ }
+                    f = { name: /\.pdf$/i.test(ad) ? ad : ad + '.pdf', type: 'application/pdf', blob: new Blob([blob], { type: 'application/pdf' }) };
+                } catch (e) { busy = false; setStatus('PDF alınamadı: ' + ((e && e.message) || e), '#ff8a80'); setFoot([btn('Kapat', '#c0392b', closePanel)]); return; }
+                if (!busy) return;
+                setStatus('Okunuyor…');
+                let out;
+                try { out = await summarizeInPage([f], st => { if (busy) setStatus(st); }); }
+                catch (e) {
+                    busy = false;
+                    setStatus('Okuma hatası: ' + ((e && e.message) || e), '#ff8a80');
+                    setFoot([btn('Yedek: arka plan sekmesinde oku', '#2a3942', () => bridgeSend([f])), btn('Kapat', '#c0392b', closePanel)]);
+                    return;
+                }
+                if (!busy) return;
+                busy = false;
+                setStatus('');
+                render(out, 1);
+                if (out.errors.length && !out.persons.some(p => p.lines.length)) {
+                    setFoot([btn('Yedek: arka plan sekmesinde oku', '#2a3942', () => bridgeSend([f]))], 'Sayfa içi okuma sonuç vermedi.');
+                }
+            }
+            const dugmeKur = () => {
+                if (!document.body || document.getElementById('belge-ozet-btn') || !pdfSayfasi()) return;
+                const b = document.createElement('button');
+                b.id = 'belge-ozet-btn'; b.type = 'button'; b.textContent = '📋 Özetle';
+                b.style.cssText = 'position:fixed;right:22px;bottom:22px;z-index:2147483600;padding:11px 18px;border:0;border-radius:999px;background:#128c7e;color:#fff;font:800 14px "Segoe UI",Arial,sans-serif;cursor:pointer;box-shadow:0 6px 18px rgba(0,0,0,.45)';
+                b.addEventListener('click', e => { e.preventDefault(); e.stopPropagation(); belgeOzetle(); });
+                document.body.appendChild(b);
+            };
+            dugmeKur(); setInterval(dugmeKur, 2000);
+        }
 
         // test / hata ayıklama için dışarı aç
         W.__waSummarize = { gather: gather, rowMedia: rowMedia, summarize: summarize };

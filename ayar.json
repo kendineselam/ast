@@ -52,7 +52,8 @@
       "ad": "WhatsApp Özetle (Doktor Okuyucu)",
       "matches": [
         "https://web.whatsapp.com/*",
-        "https://example.com/*"
+        "https://example.com/*",
+        "https://document.anadolusigorta.com.tr/*"
       ],
       "world": "MAIN",
       "runAt": "document_idle",
