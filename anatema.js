@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Astr
 // @namespace    astra-sade-tema
-// @version      12.5
+// @version      12.6
 // @description  Anadolu Sigorta Astra arayüzünü sadeleştirir, modern ve profesyonel bir görünüm verir
 // @match        https://astra.anadolusigorta.com.tr/*
 // @match        https://asenta.anadolusigorta.com.tr/*
@@ -1353,10 +1353,14 @@ if (/^asenta\./i.test(location.hostname)) {
             const yeni = pol ? '📄 Poliçe + Makbuz' : '📄 Teklif';
             if (b.textContent !== yeni) b.textContent = yeni;
             b.style.cssText = 'position:fixed;left:14px;bottom:14px;z-index:99999;padding:11px 18px;border:0;border-radius:12px;background:' + (pol ? '#16a34a' : '#ea580c') + ';color:#fff;font:700 13.5px Segoe UI,system-ui,Arial,sans-serif;cursor:pointer;box-shadow:0 6px 18px ' + (pol ? 'rgba(22,163,74,.4)' : 'rgba(234,88,12,.4)') + ';';
+            fabGizleT = 0;
         } else if (b) {
-            b.remove();
-        }
+            // yeni sorgu yüklenirken site poliçe no etiketini geçici boşaltır: düğme hemen kaybolup geri gelmesin, 3 sn dayansın
+            if (!fabGizleT) { fabGizleT = Date.now(); setTimeout(fab, 3100); }   // sayfa sakinse de kontrol tekrar çalışsın
+            if (Date.now() - fabGizleT > 3000) { b.remove(); fabGizleT = 0; }
+        } else fabGizleT = 0;
     }
+    let fabGizleT = 0;
 
     // Yol 1: pdfMake kullanılıyorsa download() yerine önizleme göster
     function wrapPdfMake() {
