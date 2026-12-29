@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Astr
 // @namespace    astra-sade-tema
-// @version      12.2
+// @version      12.4
 // @description  Anadolu Sigorta Astra arayüzünü sadeleştirir, modern ve profesyonel bir görünüm verir
 // @match        https://astra.anadolusigorta.com.tr/*
 // @match        https://asenta.anadolusigorta.com.tr/*
@@ -1284,11 +1284,17 @@ if (/^asenta\./i.test(location.hostname)) {
         const pol = polNo();
         // makbuz paralel gelsin; yoksa sadece poliçe sekmesi kalır
         const cur = V.ov;
-        if (polis) Promise.resolve(fetchMakbuzRows(pol)).then(rows => {
-            if (V.ov !== cur) return;
-            const r = (rows && rows.length) ? rows : makbuzCache;
-            if (r && r.length) { vMakbuzTabs(r); vRender(); }
-        });
+        // makbuz henüz hazır değilse (liste boş / token gelmemiş) vazgeçme: ~30 sn boyunca 4 sn arayla tekrar dener
+        if (polis) (async () => {
+            for (let k = 0; k < 8 && V.ov === cur; k++) {
+                let rows = null;
+                try { rows = await fetchMakbuzRows(pol); } catch (e) { /* tekrar denenecek */ }
+                if (V.ov !== cur) return;
+                const r = (rows && rows.length) ? rows : makbuzCache;
+                if (r && r.length) { vMakbuzTabs(r); vRender(); return; }
+                await sleep(4000);
+            }
+        })();
         try {
             // Site belgeyi hemen hazırlamayabilir: hazır olana kadar (en fazla ~60 sn) otomatik tekrar dener
             const bitis = Date.now() + 60000;
@@ -2467,7 +2473,8 @@ if (/^asenta\./i.test(location.hostname)) {
               if (!j) return null;
               const list = ((j && j.DocumentResponseType) || {}).collectionDocumentDetailList || [];
               const rows = list.filter(x => x && x.documentLink).map(x => ({ title: x.documentType || 'Tahsilat Makbuzu', url: String(x.documentLink).replace(/&amp;/g, '&') }));
-              makbuzOnbellek[ck] = { rows, t: Date.now() };
+              // boş liste uzun süre hatırlanmasın (makbuz sonradan oluşur): 15 sn sonra yeniden sorulur
+              makbuzOnbellek[ck] = { rows, t: rows.length ? Date.now() : Date.now() - (20 * 3600 * 1000 - 15000) };
               return rows;
           })
           .catch(e => { dbg('API hatası', String(e)); return null; })
@@ -2992,7 +2999,8 @@ if (/^asenta\./i.test(location.hostname)) {
         }
         try { localStorage.removeItem(ANAHTAR); } catch (e) {}   // eski hafızayı sil: ÜRÜN ADI artık kendiliğinden seçilmez, sadece TIBBİ/HEKİM düğmesiyle
         const tara = () => { const s = document.getElementById(ID); if (s) urunDugme(s); };
-        new MutationObserver(tara).observe(document.documentElement, { childList: true, subtree: true });
+        let taraZ = 0;   // sayfa her değiştiğinde değil, sakinleşince bir kez (yavaş bilgisayarlarda yükü azaltır)
+        new MutationObserver(() => { clearTimeout(taraZ); taraZ = setTimeout(tara, 150); }).observe(document.documentElement, { childList: true, subtree: true });
         tara();
     })();
 
