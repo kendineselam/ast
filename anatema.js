@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Astr
 // @namespace    astra-sade-tema
-// @version      12.6
+// @version      12.7
 // @description  Anadolu Sigorta Astra arayüzünü sadeleştirir, modern ve profesyonel bir görünüm verir
 // @match        https://astra.anadolusigorta.com.tr/*
 // @match        https://asenta.anadolusigorta.com.tr/*
@@ -3179,7 +3179,10 @@ if (/^asenta\./i.test(location.hostname)) {
             r = /tescil\s*no\s*[:\-]?\s*(\d{2,})/.exec(m); if (r) o['tescil no'] = r[1];
             r = /tescil\s*tarih[a-z]*\s*[:\-]?\s*(\d{1,2})[.\/\-](\d{1,2})[.\/\-](\d{4})/.exec(m); if (r) o['tescil tarihi'] = ('0' + r[1]).slice(-2) + '/' + ('0' + r[2]).slice(-2) + '/' + r[3];
             r = /diploma\s*(?:no|numaras[a-z]*)\s*[:\-]?\s*([a-z0-9][a-z0-9.\-\/]*)/.exec(m); if (r) o['diploma no'] = r[1].replace(/[.\-\/]+$/, '').toUpperCase();   // 17.0101.0164 gibi noktalı numaranın tamamı
-            r = /mezuniyet[^\n\d]*(?:\d{1,2}[.\/\-]\d{1,2}[.\/\-])?(\d{4})/.exec(m); if (r) o['mezuniyet yili'] = r[1];
+            // birden çok eğitim varsa (Tıp + Uzmanlık) EN SON tarihi al: "Mezuniyet Tarihi" ve "Uzmanlığını Aldığı Tarih" satırlarının hepsine bakar
+            { const yillar = []; const re2 = /(?:mezuniyet|uzmanligini\s*aldigi)[^\n\d]*(?:\d{1,2}[.\/\-]\d{1,2}[.\/\-])?(\d{4})/g; let q;
+              while ((q = re2.exec(m))) yillar.push(+q[1]);
+              if (yillar.length) o['mezuniyet yili'] = String(Math.max.apply(null, yillar)); }
             return o;
         }
         const girdi = tr => tr.querySelector('input:not([type=hidden]):not([type=radio]):not([type=checkbox]):not(.select2-search__field)');
