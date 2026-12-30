@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         WhatsApp Özetle (Doktor Bilgi Okuyucu köprüsü)
 // @namespace    http://tampermonkey.net/
-// @version      6.3
+// @version      6.4
 // @description  WhatsApp Web: PDF / resim mesajına sağ tık > "Özetle". Doktor Bilgi Okuyucu gömülü; arka planda otomatik açılır, özet WhatsApp'ın içinde çıkar.
 // @author       Yasinjo Remix
 // @match        https://web.whatsapp.com/*
@@ -95,11 +95,21 @@
             return [/\d/.test(g.diplomaNo || '') && String(g.diplomaNo).length <= 25, TR.test(g.mezuniyetTarihi || '') || /^\d{4}$/.test(g.mezuniyetTarihi || ''), /^\d{4,10}$/.test(g.tescilNo || ''), TR.test(g.tescilTarihi || '')].filter(Boolean).length >= 2;   // e-Devlet yazıları gibi çöp satırlar eğitim sayılmaz
         };
         const nGec = v.edus.filter((fl, i) => gecerliMi(fl, i)).length;
-        v.edus.forEach((fl, i) => {
+        // birden çok eğitim varsa en yenisi (tescil tarihi, yoksa mezuniyet) en üstte gelsin
+        const tkey = (fl, i) => {
+            const g = {}; fl.forEach(f => { g[f.k] = getv('e' + i + ':', f); });
+            const pd = x => { const m = /^(\d{2})[.\/-](\d{2})[.\/-](\d{4})$/.exec(String(x || '').trim()); if (m) return +m[3] * 10000 + +m[2] * 100 + +m[1]; const y = /^(\d{4})$/.exec(String(x || '').trim()); return y ? +y[1] * 10000 : 0; };
+            return Math.max(pd(g.tescilTarihi), pd(g.mezuniyetTarihi));
+        };
+        const sira = v.edus.map((fl, i) => i).sort((a, b) => (tkey(v.edus[b], b) - tkey(v.edus[a], a)) || (a - b));
+        let ilkEdu = true;
+        sira.forEach(i => {
+            const fl = v.edus[i];
             if (!gecerliMi(fl, i)) return;
             const m = {}, mw = {};
             fl.forEach(f => { m[f.k] = getv('e' + i + ':', f); mw[f.k] = warnOf('e' + i + ':', f); });
-            if (nGec > 1 || ok(m.egitimAdi)) lines.push({ head: ok(m.egitimAdi) ? m.egitimAdi : ('Eğitim ' + (i + 1)) });
+            const enYeni = nGec > 1 && ilkEdu; ilkEdu = false;
+            if (nGec > 1 || ok(m.egitimAdi)) lines.push({ head: (ok(m.egitimAdi) ? m.egitimAdi : ('Eğitim ' + (i + 1))) + (enYeni ? ' (en yeni)' : '') });
             add('Üniversite', m.universite, mw.universite);
             add('Fakülte', m.fakulte, mw.fakulte);
             add('Diploma No', m.diplomaNo, mw.diplomaNo);
@@ -581,13 +591,23 @@
         (items || []).forEach(it => {
             const s = it.str; if (!s || !it.transform) return;
             const x = it.transform[4], yb = -it.transform[5], h = Math.abs(it.transform[3]) || it.height || 10, w = it.width || 0, n = s.length;
-            const re = /\S+/g; let m;
+            const re = /\S+/g; let m; const parts = [];
             while ((m = re.exec(s))) {
                 const a = x + (n ? w * m.index / n : 0), b = x + (n ? w * (m.index + m[0].length) / n : w);
-                words.push({ text: m[0], conf: null, x0: a, x1: b, y0: yb - h, y1: yb });
+                parts.push({ text: m[0], conf: null, x0: a, x1: b, y0: yb - h, y1: yb, h: h, ilk: m.index === 0, son: m.index + m[0].length === n });
             }
+            parts.forEach(p => words.push(p));
         });
-        return [{ words: words }];
+        // PDF, ş ğ İ gibi harflerde kelimeyi parçalara bölebilir ("Ki" "ş" "isel"): yan yana değen ve boşlukla ayrılmamış parçaları birleştir
+        const sirali = words.slice().sort((a, b) => (a.y1 - b.y1) || (a.x0 - b.x0));
+        const out = [];
+        sirali.forEach(p => {
+            const q = out[out.length - 1];
+            if (q && q.son && p.ilk && Math.abs(p.y1 - q.y1) <= q.h * 0.3 && p.x0 - q.x1 <= q.h * 0.25 && p.x0 - q.x1 >= -q.h * 0.4) {
+                q.text += p.text; q.x1 = Math.max(q.x1, p.x1); q.son = p.son; q.y0 = Math.min(q.y0, p.y0); q.y1 = Math.max(q.y1, p.y1);
+            } else out.push(Object.assign({}, p));
+        });
+        return [{ words: out }];
     }
     async function readPdf(E, f, doc, onStatus) {
         if (typeof pdfjsLib === 'undefined') throw new Error('PDF kütüphanesi yüklenemedi');
@@ -755,11 +775,21 @@
             return [/\d/.test(g.diplomaNo || '') && String(g.diplomaNo).length <= 25, TR.test(g.mezuniyetTarihi || '') || /^\d{4}$/.test(g.mezuniyetTarihi || ''), /^\d{4,10}$/.test(g.tescilNo || ''), TR.test(g.tescilTarihi || '')].filter(Boolean).length >= 2;   // e-Devlet yazıları gibi çöp satırlar eğitim sayılmaz
         };
         const nGec = v.edus.filter((fl, i) => gecerliMi(fl, i)).length;
-        v.edus.forEach((fl, i) => {
+        // birden çok eğitim varsa en yenisi (tescil tarihi, yoksa mezuniyet) en üstte gelsin
+        const tkey = (fl, i) => {
+            const g = {}; fl.forEach(f => { g[f.k] = getv('e' + i + ':', f); });
+            const pd = x => { const m = /^(\d{2})[.\/-](\d{2})[.\/-](\d{4})$/.exec(String(x || '').trim()); if (m) return +m[3] * 10000 + +m[2] * 100 + +m[1]; const y = /^(\d{4})$/.exec(String(x || '').trim()); return y ? +y[1] * 10000 : 0; };
+            return Math.max(pd(g.tescilTarihi), pd(g.mezuniyetTarihi));
+        };
+        const sira = v.edus.map((fl, i) => i).sort((a, b) => (tkey(v.edus[b], b) - tkey(v.edus[a], a)) || (a - b));
+        let ilkEdu = true;
+        sira.forEach(i => {
+            const fl = v.edus[i];
             if (!gecerliMi(fl, i)) return;
                         const m = {}, mw = {};
                         fl.forEach(f => { m[f.k] = getv('e' + i + ':', f); mw[f.k] = warnOf('e' + i + ':', f); });
-                        if (nGec > 1 || ok(m.egitimAdi)) lines.push({ head: ok(m.egitimAdi) ? m.egitimAdi : ('Eğitim ' + (i + 1)) });
+                        const enYeni = nGec > 1 && ilkEdu; ilkEdu = false;
+                        if (nGec > 1 || ok(m.egitimAdi)) lines.push({ head: (ok(m.egitimAdi) ? m.egitimAdi : ('Eğitim ' + (i + 1))) + (enYeni ? ' (en yeni)' : '') });
                         add('Üniversite', m.universite, mw.universite);
                         add('Fakülte', m.fakulte, mw.fakulte);
                         add('Diploma No', m.diplomaNo, mw.diplomaNo);
